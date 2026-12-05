@@ -1,5 +1,6 @@
 import { FieldValue, getFirestore } from "firebase-admin/firestore";
-import { onCall, HttpsError } from "firebase-functions/v2/https";
+import { HttpsError } from "firebase-functions/v2/https";
+import { appCheckedOnCall } from "../appCheckedOnCall";
 import { assertUserEntitled } from "../entitlement/assertEntitled";
 import {
   PROGRAM_IMPORT_QUOTA,
@@ -19,7 +20,7 @@ import { isProgramTemplateJobStale } from "./programTemplateJobGuards";
  * so a cancelled, timed-out, or abandoned attempt cannot block retries with "already in progress"
  * for up to the stale-job window.
  */
-export const startProgramTemplateImport = onCall(async (request) => {
+export const startProgramTemplateImport = appCheckedOnCall(async (request) => {
   if (!request.auth) {
     throw new HttpsError("unauthenticated", "Sign-in required.");
   }

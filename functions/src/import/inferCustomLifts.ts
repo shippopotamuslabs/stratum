@@ -1,5 +1,6 @@
 import OpenAI from "openai";
-import { onCall, HttpsError } from "firebase-functions/v2/https";
+import { HttpsError } from "firebase-functions/v2/https";
+import { appCheckedOnCall } from "../appCheckedOnCall";
 import {
   buildOpenRouterChatCompletionExtras,
   createOpenRouterClient,
@@ -20,9 +21,8 @@ import {
   type InferCustomLiftsExerciseInput,
 } from "./customLiftInferenceSchema";
 
-export const inferCustomLifts = onCall(
+export const inferCustomLifts = appCheckedOnCall(
   {
-    enforceAppCheck: true,
     secrets: ["OPENROUTER_API_KEY", "OPENROUTER_MODEL_SMALL"],
     // Default Cloud Run timeout is 60s; keep headroom for large structured JSON batches.
     timeoutSeconds: 300,

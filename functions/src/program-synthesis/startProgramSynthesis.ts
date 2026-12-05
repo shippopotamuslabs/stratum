@@ -1,6 +1,7 @@
 import { getStorage } from "firebase-admin/storage";
 import { FieldValue, getFirestore } from "firebase-admin/firestore";
-import { onCall, HttpsError } from "firebase-functions/v2/https";
+import { HttpsError } from "firebase-functions/v2/https";
+import { appCheckedOnCall } from "../appCheckedOnCall";
 import { isSynthesisJobStale } from "./synthesisJobGuards";
 import { assertUserEntitled } from "../entitlement/assertEntitled";
 import { clientStartMsToTimestamp, buildJobResetTrace } from "./synthesisTrace";
@@ -55,7 +56,7 @@ class AdmissionError extends Error {
  * job create. Stale pending/running jobs are failed inside that transaction so a stuck
  * worker cannot permanently block retries.
  */
-export const startProgramSynthesis = onCall(async (request) => {
+export const startProgramSynthesis = appCheckedOnCall(async (request) => {
   if (!request.auth) {
     throw new HttpsError("unauthenticated", "Sign-in required.");
   }

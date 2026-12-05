@@ -16,7 +16,8 @@
 import { randomUUID } from "node:crypto";
 import { getFirestore } from "firebase-admin/firestore";
 import { info as logStructured } from "firebase-functions/logger";
-import { HttpsError, onCall } from "firebase-functions/v2/https";
+import { HttpsError } from "firebase-functions/v2/https";
+import { appCheckedOnCall } from "../appCheckedOnCall";
 
 export const LOG_SOURCE = "stratum-client-log";
 export const MAX_ENTRIES_PER_REQUEST = 100;
@@ -258,7 +259,7 @@ async function checkClientLogQuota(uid: string, incoming: number, nowMs: number)
   });
 }
 
-export const ingestClientLogs = onCall({ enforceAppCheck: true }, async (request) => {
+export const ingestClientLogs = appCheckedOnCall(async (request) => {
   if (!request.auth) {
     throw new HttpsError("unauthenticated", "Sign-in required.");
   }
