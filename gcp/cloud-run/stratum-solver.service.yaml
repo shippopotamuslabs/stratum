@@ -1,0 +1,40 @@
+apiVersion: serving.knative.dev/v1
+kind: Service
+metadata:
+  name: stratum-solver
+  labels:
+    cloud.googleapis.com/location: us-central1
+  annotations:
+    # Gen2 Cloud Functions currently dispatch over Cloud Run IAM + OIDC without Direct VPC egress.
+    # Tighten to internal once Functions dispatch routes through VPC egress.
+    run.googleapis.com/ingress: all
+    run.googleapis.com/invoker-iam-disabled: "false"
+spec:
+  template:
+    metadata:
+      annotations:
+        autoscaling.knative.dev/minScale: "0"
+        autoscaling.knative.dev/maxScale: "20"
+    spec:
+      serviceAccountName: 531671963823-compute@developer.gserviceaccount.com
+      containerConcurrency: 4
+      timeoutSeconds: 180
+      containers:
+        - image: us-central1-docker.pkg.dev/stratum-a1a5b/stratum/stratum-solver:latest
+          ports:
+            - containerPort: 8080
+          env:
+            - name: GOOGLE_CLOUD_PROJECT
+              value: stratum-a1a5b
+            - name: FIREBASE_STORAGE_BUCKET
+              value: stratum-a1a5b.firebasestorage.app
+            - name: STRATUM_SOLVER_URL
+              value: https://stratum-solver-py-gobyobi4pa-uc.a.run.app
+            - name: SOLVER_AUTH_AUDIENCE
+              value: https://stratum-solver-gobyobi4pa-uc.a.run.app,https://stratum-solver-531671963823.us-central1.run.app
+            - name: SOLVER_ALLOWED_CALLER_EMAILS
+              value: 531671963823-compute@developer.gserviceaccount.com,stratum-a1a5b@appspot.gserviceaccount.com
+          resources:
+            limits:
+              cpu: "2"
+              memory: 1Gi

@@ -263,7 +263,7 @@ SOLVER_SERVICE_URL=https://stratum-solver-XXXX.run.app
 Rules:
 
 - No trailing slash on the URL.
-- Do **not** set `ALLOW_UNAUTH_SOLVER_DISPATCH=true` in production (OIDC fail-closed).
+- OIDC ID-token authentication is mandatory on all solver dispatches (fail-closed; no unauthenticated fallback). Set `SOLVER_AUTH_AUDIENCE` (and optionally `SOLVER_ALLOWED_CALLER_EMAILS`) on both `stratum-solver` and `stratum-solver-py`.
 
 ---
 

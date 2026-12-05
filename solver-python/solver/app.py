@@ -18,6 +18,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
 
+from .auth import AuthError, default_authenticator
 from .model import (
     SolverConfigError,
     SolverInfeasibleError,
@@ -82,6 +83,7 @@ def handle_solve(url_major: int, payload: dict) -> tuple[int, dict]:
 
 class _Handler(BaseHTTPRequestHandler):
     server_version = "StratumSolver/1"
+    authenticator = staticmethod(default_authenticator)
 
     def log_message(self, fmt, *args):  # keep logs single-line on stdout
         print(f"solver: {self.address_string()} {fmt % args}")
@@ -123,6 +125,11 @@ class _Handler(BaseHTTPRequestHandler):
             self._send_json(404, {"error": f"Not found: {path}"})
             return
         try:
+            self.authenticator(self.headers.get("Authorization"))
+        except AuthError as e:
+            self._send_json(e.status, {"error": e.message})
+            return
+        try:
             length = int(self.headers.get("Content-Length", "0"))
         except ValueError:
             length = 0
@@ -141,6 +148,16 @@ class _Handler(BaseHTTPRequestHandler):
         status, body = handle_solve(url_major, payload)
         print(f"solver: POST {path} -> {status} in {time.time() - started:.2f}s")
         self._send_json(status, body)
+
+
+def make_handler(authenticator=default_authenticator):
+    """Create a request handler class bound to the given authenticator (for tests)."""
+
+    class _ConfiguredHandler(_Handler):
+        pass
+
+    _ConfiguredHandler.authenticator = staticmethod(authenticator)
+    return _ConfiguredHandler
 
 
 def run(host: str = "0.0.0.0", port: int = 8080) -> None:  # noqa: S104

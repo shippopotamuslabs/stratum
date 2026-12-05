@@ -122,6 +122,6 @@ curl -sS localhost:8080/health
 
 ## Security
 
-- Private Cloud Run; production OIDC only (`ALLOW_UNAUTH_SOLVER_DISPATCH` must stay off).
+- Private Cloud Run with mandatory in-code OIDC ID-token verification (`SOLVER_AUTH_AUDIENCE`, optional `SOLVER_ALLOWED_CALLER_EMAILS`); no unauthenticated dispatch fallback exists.
 - No LLM keys in this image — CP-SAT only.
 - User-facing job errors are sanitized; details stay in Cloud Run logs.

@@ -1,0 +1,36 @@
+apiVersion: serving.knative.dev/v1
+kind: Service
+metadata:
+  name: stratum-solver-py
+  labels:
+    cloud.googleapis.com/location: us-central1
+  annotations:
+    run.googleapis.com/ingress: all
+    run.googleapis.com/invoker-iam-disabled: "false"
+spec:
+  template:
+    metadata:
+      annotations:
+        autoscaling.knative.dev/minScale: "0"
+        autoscaling.knative.dev/maxScale: "20"
+        run.googleapis.com/cpu-throttling: "false"
+        run.googleapis.com/startup-cpu-boost: "true"
+    spec:
+      serviceAccountName: 531671963823-compute@developer.gserviceaccount.com
+      containerConcurrency: 1
+      timeoutSeconds: 180
+      containers:
+        - image: us-central1-docker.pkg.dev/stratum-a1a5b/stratum/stratum-solver-py:latest
+          ports:
+            - containerPort: 8080
+          env:
+            - name: SOLVER_MAX_TIME_SECONDS
+              value: "30"
+            - name: SOLVER_AUTH_AUDIENCE
+              value: https://stratum-solver-py-gobyobi4pa-uc.a.run.app,https://stratum-solver-py-531671963823.us-central1.run.app
+            - name: SOLVER_ALLOWED_CALLER_EMAILS
+              value: 531671963823-compute@developer.gserviceaccount.com
+          resources:
+            limits:
+              cpu: "8"
+              memory: 4Gi
