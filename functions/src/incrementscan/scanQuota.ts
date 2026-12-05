@@ -19,7 +19,7 @@
  */
 import {
   type DailyMonthlyQuotaDoc,
-  type QuotaFirestore,
+  type QuotaDocFirestore,
   admitDailyMonthlyQuotaCore,
   assertDailyMonthlyQuotaAllowed,
 } from "../quota/quotaCore";
@@ -35,7 +35,7 @@ export const SCAN_QUOTA_DOC_ID = "current";
 export type ScanQuotaDoc = DailyMonthlyQuotaDoc;
 
 /** Minimal Firestore surface used for quota admission (fakes stay small). */
-export type ScanQuotaFirestore = QuotaFirestore;
+export type ScanQuotaFirestore = QuotaDocFirestore;
 
 export { utcDayKey, utcMonthKey } from "../quota/quotaCore";
 

@@ -4,7 +4,8 @@ import { appCheckedOnCall } from "../appCheckedOnCall";
 import { assertUserEntitled } from "../entitlement/assertEntitled";
 import {
   HISTORY_IMPORT_QUOTA,
-  admitDailyMonthlyQuota,
+  admitSupersedingQuotaJob,
+  type QuotaFirestore,
 } from "../quota/dailyMonthlyQuota";
 import { isHistoricalImportJobStale } from "./importJobGuards";
 import {
@@ -64,62 +65,62 @@ export const startImport = appCheckedOnCall(async (request) => {
   await assertStorageObjectWithinLimit(data.rawStoragePath, MAX_HISTORY_RAW_BYTES);
   await assertStorageObjectWithinLimit(data.sampleStoragePath, MAX_HISTORY_SAMPLE_BYTES);
 
-  await admitDailyMonthlyQuota(uid, HISTORY_IMPORT_QUOTA);
-
-  const db = getFirestore();
-  const activeQuery = await db
-    .collection(`users/${uid}/importJobs`)
-    .where("status", "in", ["pending_agent", "agent_running"])
-    .limit(5)
-    .get();
-
-  for (const doc of activeQuery.docs) {
-    if (doc.id === data.jobId) {
-      continue;
-    }
-    const jobData = doc.data();
-    const stale = isHistoricalImportJobStale(jobData);
-    await doc.ref.update({
-      status: "failed",
-      progressPhase: "failed",
-      progressMessage: stale ? "Import timed out" : "Import replaced",
-      errorMessage: stale
-        ? "Previous import timed out. Please try again."
-        : "Previous import was replaced by a new import.",
-      updatedAt: FieldValue.serverTimestamp(),
-    });
-  }
-
-  const jobRef = db.doc(`users/${uid}/importJobs/${data.jobId}`);
-  const existing = await jobRef.get();
-  if (existing.exists) {
-    const existingData = existing.data();
-    if (
-      existingData?.status === "agent_running" &&
-      !isHistoricalImportJobStale(existingData)
-    ) {
-      throw new HttpsError("failed-precondition", "Import job is already running.");
-    }
-  }
-
-  await jobRef.set(
-    {
-      status: "pending_agent",
-      rawStoragePath: data.rawStoragePath,
-      sampleStoragePath: data.sampleStoragePath,
-      fallbackWeightUnit,
-      agentTurnCount: 0,
-      progressPhase: "reading_data",
-      progressMessage: "Preparing import…",
-      progressUpdatedAt: FieldValue.serverTimestamp(),
-      createdAt: existing.exists ? existing.data()?.createdAt : FieldValue.serverTimestamp(),
-      updatedAt: FieldValue.serverTimestamp(),
-      errorMessage: FieldValue.delete(),
-    },
-    { merge: true },
-  );
+  await admitHistoryImportJob({
+    uid,
+    jobId: data.jobId,
+    rawStoragePath: data.rawStoragePath,
+    sampleStoragePath: data.sampleStoragePath,
+    fallbackWeightUnit,
+  });
 
   return { jobId: data.jobId, status: "pending_agent" };
 });
+
+export async function admitHistoryImportJob(
+  input: {
+    uid: string;
+    jobId: string;
+    rawStoragePath: string;
+    sampleStoragePath: string;
+    fallbackWeightUnit: ReturnType<typeof parseFallbackWeightUnit>;
+  },
+  deps: { firestore?: QuotaFirestore; now?: Date } = {},
+): Promise<void> {
+  await admitSupersedingQuotaJob(
+    {
+      uid: input.uid,
+      jobId: input.jobId,
+      jobsCollectionPath: `users/${input.uid}/importJobs`,
+      activeStatuses: ["pending_agent", "agent_running"],
+      runningStatus: "agent_running",
+      alreadyRunningMessage: "Import job is already running.",
+      quotaConfig: HISTORY_IMPORT_QUOTA,
+      isStale: isHistoricalImportJobStale,
+      supersededPatch: (stale) => ({
+        status: "failed",
+        progressPhase: "failed",
+        progressMessage: stale ? "Import timed out" : "Import replaced",
+        errorMessage: stale
+          ? "Previous import timed out. Please try again."
+          : "Previous import was replaced by a new import.",
+        updatedAt: FieldValue.serverTimestamp(),
+      }),
+      buildJobData: (existingData) => ({
+        status: "pending_agent",
+        rawStoragePath: input.rawStoragePath,
+        sampleStoragePath: input.sampleStoragePath,
+        fallbackWeightUnit: input.fallbackWeightUnit,
+        agentTurnCount: 0,
+        progressPhase: "reading_data",
+        progressMessage: "Preparing import…",
+        progressUpdatedAt: FieldValue.serverTimestamp(),
+        createdAt: existingData?.createdAt ?? FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp(),
+        errorMessage: FieldValue.delete(),
+      }),
+    },
+    deps,
+  );
+}
 
 export { parseFallbackWeightUnit } from "./weightUnit";

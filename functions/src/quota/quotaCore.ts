@@ -8,7 +8,7 @@
  * `{ monthKey: "YYYY-MM", dayKey: "YYYY-MM-DD", monthCount, dayCount, updatedAt }`.
  */
 import { FieldValue, getFirestore } from "firebase-admin/firestore";
-import type { DocumentReference, Transaction } from "firebase-admin/firestore";
+import type { DocumentReference, Query, Transaction } from "firebase-admin/firestore";
 import { HttpsError } from "firebase-functions/v2/https";
 
 export type DailyMonthlyQuotaDoc = {
@@ -21,8 +21,12 @@ export type DailyMonthlyQuotaDoc = {
 /** Minimal Firestore surface used for quota admission (fakes stay small). */
 export type QuotaFirestore = {
   doc(path: string): DocumentReference;
+  collection(path: string): Query;
   runTransaction<T>(updateFunction: (tx: Transaction) => Promise<T>): Promise<T>;
 };
+
+/** The doc + transaction surface job-admission callers depend on. */
+export type QuotaDocFirestore = Pick<QuotaFirestore, "doc" | "runTransaction">;
 
 export type DailyMonthlyQuotaCaps = {
   maxPerDay: number;
@@ -126,7 +130,7 @@ export function nextDailyMonthlyQuota(
 export async function admitDailyMonthlyQuotaCore(args: {
   path: string;
   caps: DailyMonthlyQuotaCaps;
-  firestore?: QuotaFirestore;
+  firestore?: QuotaDocFirestore;
   now?: Date;
   internalMessage: string;
   logFailure: (err: unknown) => void;

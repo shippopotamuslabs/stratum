@@ -6,16 +6,22 @@
  * transaction) is shared with scanQuota via `./quotaCore`; this module only
  * declares the per-callable configs and doc paths.
  */
+import { FieldValue, getFirestore } from "firebase-admin/firestore";
+import { HttpsError } from "firebase-functions/v2/https";
 import {
   type DailyMonthlyQuotaDoc,
+  type QuotaDocFirestore,
   type QuotaFirestore,
   admitDailyMonthlyQuotaCore,
   assertDailyMonthlyQuotaAllowed as assertQuotaAllowedCore,
+  nextDailyMonthlyQuota,
+  utcDayKey,
+  utcMonthKey,
 } from "./quotaCore";
 
 export const QUOTA_DOC_ID = "current";
 
-export type { DailyMonthlyQuotaDoc, QuotaFirestore };
+export type { DailyMonthlyQuotaDoc, QuotaDocFirestore, QuotaFirestore };
 export {
   effectiveDayCount,
   effectiveMonthCount,
@@ -75,7 +81,7 @@ export function assertDailyMonthlyQuotaAllowed(
 export async function admitDailyMonthlyQuota(
   uid: string,
   config: DailyMonthlyQuotaConfig,
-  deps: { firestore?: QuotaFirestore; now?: Date } = {},
+  deps: { firestore?: QuotaDocFirestore; now?: Date } = {},
 ): Promise<void> {
   await admitDailyMonthlyQuotaCore({
     path: dailyMonthlyQuotaPath(uid, config.collection),
@@ -86,4 +92,94 @@ export async function admitDailyMonthlyQuota(
     logFailure: (err) =>
       console.error(`admitDailyMonthlyQuota (${config.collection}) failed for ${uid}:`, err),
   });
+}
+
+export type SupersedingQuotaJobParams = {
+  uid: string;
+  jobId: string;
+  jobsCollectionPath: string;
+  activeStatuses: string[];
+  runningStatus: string;
+  alreadyRunningMessage: string;
+  quotaConfig: DailyMonthlyQuotaConfig;
+  isStale: (jobData: Record<string, unknown>) => boolean;
+  supersededPatch: (stale: boolean) => Record<string, unknown>;
+  buildJobData: (existingData: Record<string, unknown> | undefined) => Record<string, unknown>;
+};
+
+/**
+ * Atomically admits a superseding job inside a single Firestore transaction:
+ * reads the quota counter, all active jobs (unbounded — no `.limit()` cap),
+ * and the target job doc before performing quota checks, superseding other active
+ * jobs, incrementing the quota counter, and writing the admitted job doc.
+ */
+export async function admitSupersedingQuotaJob(
+  params: SupersedingQuotaJobParams,
+  deps: { firestore?: QuotaFirestore; now?: Date } = {},
+): Promise<void> {
+  const db = deps.firestore ?? getFirestore();
+  const now = deps.now ?? new Date();
+  const monthKey = utcMonthKey(now);
+  const dayKey = utcDayKey(now);
+  const quotaRef = db.doc(dailyMonthlyQuotaPath(params.uid, params.quotaConfig.collection));
+  const jobRef = db.doc(`${params.jobsCollectionPath}/${params.jobId}`);
+  const activeQuery = db
+    .collection(params.jobsCollectionPath)
+    .where("status", "in", params.activeStatuses);
+
+  try {
+    await db.runTransaction(async (tx) => {
+      // Firestore requires all reads before any write in the transaction.
+      const quotaSnap = await tx.get(quotaRef);
+      const activeSnap = await tx.get(activeQuery);
+      const existing = await tx.get(jobRef);
+
+      const quotaData = quotaSnap.exists
+        ? (quotaSnap.data() as Partial<DailyMonthlyQuotaDoc>)
+        : undefined;
+      assertDailyMonthlyQuotaAllowed(quotaData, monthKey, dayKey, params.quotaConfig);
+
+      const existingData = existing.exists
+        ? (existing.data() as Record<string, unknown>)
+        : undefined;
+      if (
+        existingData?.status === params.runningStatus &&
+        !params.isStale(existingData)
+      ) {
+        throw new HttpsError("failed-precondition", params.alreadyRunningMessage);
+      }
+
+      for (const doc of activeSnap.docs) {
+        if (doc.id === params.jobId) {
+          continue;
+        }
+        const stale = params.isStale(doc.data() as Record<string, unknown>);
+        tx.update(doc.ref, params.supersededPatch(stale));
+      }
+
+      const next = nextDailyMonthlyQuota(quotaData, monthKey, dayKey);
+      tx.set(
+        quotaRef,
+        {
+          monthKey: next.monthKey,
+          dayKey: next.dayKey,
+          monthCount: next.monthCount,
+          dayCount: next.dayCount,
+          updatedAt: FieldValue.serverTimestamp(),
+        },
+        { merge: true },
+      );
+
+      tx.set(jobRef, params.buildJobData(existingData), { merge: true });
+    });
+  } catch (err) {
+    if (err instanceof HttpsError) {
+      throw err;
+    }
+    console.error(
+      `admitSupersedingQuotaJob (${params.jobsCollectionPath}) failed for ${params.uid}:`,
+      err,
+    );
+    throw new HttpsError("internal", "Could not start job. Please try again.");
+  }
 }
