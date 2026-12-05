@@ -16,6 +16,11 @@ import {
 } from "./importDomainRules";
 import { parseFallbackWeightUnit } from "./weightUnit";
 import { renderSampleForAgent } from "./mappingConverter";
+import {
+  MAX_HISTORY_SAMPLE_BYTES,
+  assertStorageBytesWithinLimit,
+  assertStorageObjectWithinLimit,
+} from "./importLimits";
 import { isOwnedImportStoragePath } from "./importPaths";
 
 export const MAX_TURNS = 15;
@@ -241,8 +246,10 @@ export async function runImportAgentSession(
       if (!isOwnedImportStoragePath(uid, jobId, path, "sample")) {
         throw new Error("Invalid sample storage path.");
       }
+      await assertStorageObjectWithinLimit(path, MAX_HISTORY_SAMPLE_BYTES);
       const bucket = getStorage().bucket();
       const [sampleBytes] = await bucket.file(path).download();
+      assertStorageBytesWithinLimit(path, sampleBytes.length, MAX_HISTORY_SAMPLE_BYTES);
       return renderSampleForAgent(sampleBytes, 50_000);
     },
     async createCompletion(messages) {

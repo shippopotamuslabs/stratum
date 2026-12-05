@@ -1,9 +1,10 @@
 import type { Bucket } from "@google-cloud/storage";
 import { getStorage } from "firebase-admin/storage";
+import { StorageObjectTooLargeError, assertStorageBytesWithinLimit } from "./importLimits";
 
 export interface ToolStorage {
   save(path: string, content: string | Buffer, contentType?: string): Promise<void>;
-  download(path: string): Promise<Buffer>;
+  download(path: string, maxBytes?: number): Promise<Buffer>;
   bucket(): Bucket;
 }
 
@@ -13,8 +14,19 @@ export function createAdminToolStorage(): ToolStorage {
     async save(path, content, contentType) {
       await bucket.file(path).save(content, contentType ? { contentType } : undefined);
     },
-    async download(path) {
-      const [bytes] = await bucket.file(path).download();
+    async download(path, maxBytes) {
+      const file = bucket.file(path);
+      if (maxBytes !== undefined) {
+        const [meta] = await file.getMetadata();
+        const metaSize = Number(meta.size ?? 0);
+        if (!Number.isFinite(metaSize) || metaSize > maxBytes) {
+          throw new StorageObjectTooLargeError(path, metaSize, maxBytes);
+        }
+      }
+      const [bytes] = await file.download();
+      if (maxBytes !== undefined) {
+        assertStorageBytesWithinLimit(path, bytes.length, maxBytes);
+      }
       return bytes;
     },
     bucket() {
@@ -30,10 +42,13 @@ export class FakeToolStorage implements ToolStorage {
     this.files.set(path, Buffer.isBuffer(content) ? content : Buffer.from(content, "utf8"));
   }
 
-  async download(path: string): Promise<Buffer> {
+  async download(path: string, maxBytes?: number): Promise<Buffer> {
     const file = this.files.get(path);
     if (!file) {
       throw new Error(`Missing storage file: ${path}`);
+    }
+    if (maxBytes !== undefined) {
+      assertStorageBytesWithinLimit(path, file.length, maxBytes);
     }
     return file;
   }

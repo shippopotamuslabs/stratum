@@ -7,6 +7,11 @@ import {
 } from "../quota/dailyMonthlyQuota";
 import { isHistoricalImportJobStale } from "./importJobGuards";
 import {
+  MAX_HISTORY_RAW_BYTES,
+  MAX_HISTORY_SAMPLE_BYTES,
+  assertStorageObjectWithinLimit,
+} from "./importLimits";
+import {
   assertOwnedImportStoragePaths,
   isOwnedImportStoragePath,
   parseOwnedImportPath,
@@ -54,6 +59,9 @@ export const startImport = onCall({ enforceAppCheck: true }, async (request) => 
       "jobId must match the jobId segment in rawStoragePath and sampleStoragePath.",
     );
   }
+
+  await assertStorageObjectWithinLimit(data.rawStoragePath, MAX_HISTORY_RAW_BYTES);
+  await assertStorageObjectWithinLimit(data.sampleStoragePath, MAX_HISTORY_SAMPLE_BYTES);
 
   await admitDailyMonthlyQuota(uid, HISTORY_IMPORT_QUOTA);
 

@@ -5,6 +5,7 @@ import { createAdminToolStorage } from "./toolStorage";
 import { deterministicConvert } from "./deterministic/deterministicConvert";
 import { assessHistoryImportFeasibility } from "./feasibility/assessHistoryImportFeasibility";
 import { updateJobIfPresent } from "./safeJobUpdate";
+import { MAX_HISTORY_RAW_BYTES, StorageObjectTooLargeError } from "./importLimits";
 import { isOwnedImportStoragePath } from "./importPaths";
 
 /**
@@ -93,6 +94,16 @@ export const processImportJob = onDocumentWritten(
         return;
       }
     } catch (err) {
+      if (err instanceof StorageObjectTooLargeError) {
+        await updateJobIfPresent(jobRef, {
+          status: "rejected",
+          progressPhase: "failed",
+          progressMessage: "File too large",
+          errorMessage: err.message,
+          updatedAt: FieldValue.serverTimestamp(),
+        });
+        return;
+      }
       // Infrastructure failure (Storage/Firestore) is non-fatal here — the
       // agent path below has its own error handling and will mark the job
       // failed if it cannot proceed. Log and continue.
@@ -102,7 +113,7 @@ export const processImportJob = onDocumentWritten(
 
     // Light pre-agent gate: empty / binary garbage / structureless text → rejected (no OpenRouter).
     try {
-      const rawBytes = await storage.download(claimedData.rawStoragePath);
+      const rawBytes = await storage.download(claimedData.rawStoragePath, MAX_HISTORY_RAW_BYTES);
       const fileName = typeof claimedData.fileName === "string" ? claimedData.fileName : "";
       const feasibility = assessHistoryImportFeasibility(rawBytes, fileName);
       if (feasibility.decision === "reject") {
@@ -120,6 +131,16 @@ export const processImportJob = onDocumentWritten(
         return;
       }
     } catch (err) {
+      if (err instanceof StorageObjectTooLargeError) {
+        await updateJobIfPresent(jobRef, {
+          status: "rejected",
+          progressPhase: "failed",
+          progressMessage: "File too large",
+          errorMessage: err.message,
+          updatedAt: FieldValue.serverTimestamp(),
+        });
+        return;
+      }
       // Download/read failures fall through to the agent path, which will fail with its own handling.
       const message = err instanceof Error ? err.message : String(err);
       console.warn(`history feasibility check threw for ${uid}/${jobId}: ${message}`);

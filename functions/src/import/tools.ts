@@ -19,6 +19,7 @@ import {
   validateNormalizedHistory,
 } from "./schemas";
 import { ImportValidationError, validationErrorToolPayload } from "./importValidation";
+import { MAX_HISTORY_RAW_BYTES, MAX_HISTORY_SAMPLE_BYTES } from "./importLimits";
 import {
   isOwnedImportStoragePath,
   isValidImportJobId,
@@ -76,10 +77,15 @@ export async function resolveConversionFormat(
   fallbackPath: string | undefined,
   fileName: string,
 ): Promise<string | undefined> {
-  const fromPrimary = await detectFormatFromPath(storage, primaryPath, fileName);
+  const fromPrimary = await detectFormatFromPath(
+    storage,
+    primaryPath,
+    fileName,
+    MAX_HISTORY_RAW_BYTES,
+  );
   if (fromPrimary) return fromPrimary;
   if (fallbackPath && fallbackPath !== primaryPath) {
-    return detectFormatFromPath(storage, fallbackPath, fileName);
+    return detectFormatFromPath(storage, fallbackPath, fileName, MAX_HISTORY_SAMPLE_BYTES);
   }
   return undefined;
 }
@@ -88,9 +94,10 @@ async function detectFormatFromPath(
   storage: ToolStorage,
   path: string,
   fileName: string,
+  maxBytes: number,
 ): Promise<string | undefined> {
   try {
-    const bytes = await storage.download(path);
+    const bytes = await storage.download(path, maxBytes);
     const detected = await detectAndParse(bytes, fileName);
     if (detected) return detected.format;
     // detectAndParse swallows Stratum parse errors after match — still stamp stratum.
@@ -125,8 +132,10 @@ async function invokeConverter(
   if (!isOwnedImportStoragePath(ctx.uid, ctx.jobId, inputPath, expectedKind)) {
     throw new Error(`Invalid ${expectedKind} storage path.`);
   }
+  const maxBytes =
+    expectedKind === "sample" ? MAX_HISTORY_SAMPLE_BYTES : MAX_HISTORY_RAW_BYTES;
   const storage = resolveStorage(ctx);
-  const inputBytes = await storage.download(inputPath);
+  const inputBytes = await storage.download(inputPath, maxBytes);
   if (ctx.runConverter) {
     return ctx.runConverter(spec, inputBytes, fallbackWeightUnit);
   }
