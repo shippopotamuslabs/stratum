@@ -22,6 +22,7 @@ export type PlaySubscriptionSnapshot = {
   active: boolean;
   productId?: string;
   expiryTimeMillis?: number;
+  obfuscatedExternalAccountId?: string;
 };
 
 export type PublisherRequest = (url: string) => Promise<{ status: number; data: unknown }>;
@@ -112,6 +113,13 @@ export function mapSubscriptionPurchaseV2(
   }
   if (lines.expiryTimeMillis != null) {
     out.expiryTimeMillis = lines.expiryTimeMillis;
+  }
+  const externalIds = rec.externalAccountIdentifiers;
+  if (externalIds && typeof externalIds === "object") {
+    const obf = (externalIds as Record<string, unknown>).obfuscatedExternalAccountId;
+    if (typeof obf === "string" && obf.length > 0) {
+      out.obfuscatedExternalAccountId = obf;
+    }
   }
   return out;
 }

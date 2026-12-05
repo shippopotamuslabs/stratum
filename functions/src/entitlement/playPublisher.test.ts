@@ -114,6 +114,27 @@ describe("mapSubscriptionPurchaseV2", () => {
     assert.deepEqual(mapSubscriptionPurchaseV2("nope", NOW), { active: false });
     assert.deepEqual(mapSubscriptionPurchaseV2({}, NOW), { active: false });
   });
+
+  it("extracts obfuscatedExternalAccountId when present", () => {
+    const payload = {
+      ...purchaseV2("SUBSCRIPTION_STATE_ACTIVE", FUTURE),
+      externalAccountIdentifiers: { obfuscatedExternalAccountId: "uid-123" },
+    };
+    assert.deepEqual(mapSubscriptionPurchaseV2(payload, NOW), {
+      active: true,
+      productId: "stratum_membership",
+      expiryTimeMillis: FUTURE_MS,
+      obfuscatedExternalAccountId: "uid-123",
+    });
+  });
+
+  it("ignores empty or non-string obfuscatedExternalAccountId", () => {
+    const payload = {
+      ...purchaseV2("SUBSCRIPTION_STATE_ACTIVE", FUTURE),
+      externalAccountIdentifiers: { obfuscatedExternalAccountId: "" },
+    };
+    assert.equal(mapSubscriptionPurchaseV2(payload, NOW).obfuscatedExternalAccountId, undefined);
+  });
 });
 
 describe("verifyPlayPurchaseToken", () => {
