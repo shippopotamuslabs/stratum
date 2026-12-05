@@ -40,8 +40,8 @@ export function parsePurchaseToken(data: unknown): string {
 
 /**
  * Fields written to the Play entitlement doc (plus `updatedAt` at write time).
- * Omit a past expiry when still active (grace period) so `isUserEntitled` treats it as
- * no-expiry. Inactive docs may keep a past expiry for diagnostics.
+ * Never omits `expiryTimeMillis` when present on the snapshot, and never writes
+ * `active: true` without a finite future `expiryTimeMillis`.
  */
 export function playEntitlementWriteData(
   snapshot: PlaySubscriptionSnapshot,
@@ -53,22 +53,22 @@ export function playEntitlementWriteData(
   productId?: string;
   expiryTimeMillis?: number;
 } {
+  const hasFiniteExpiry =
+    typeof snapshot.expiryTimeMillis === "number" && Number.isFinite(snapshot.expiryTimeMillis);
+  const hasFutureExpiry = hasFiniteExpiry && snapshot.expiryTimeMillis! > nowMs;
   const data: {
     active: boolean;
     purchaseTokenHash: string;
     productId?: string;
     expiryTimeMillis?: number;
   } = {
-    active: snapshot.active,
+    active: snapshot.active && hasFutureExpiry,
     purchaseTokenHash,
   };
   if (snapshot.productId) {
     data.productId = snapshot.productId;
   }
-  if (
-    snapshot.expiryTimeMillis != null &&
-    (!snapshot.active || snapshot.expiryTimeMillis > nowMs)
-  ) {
+  if (hasFiniteExpiry) {
     data.expiryTimeMillis = snapshot.expiryTimeMillis;
   }
   return data;
