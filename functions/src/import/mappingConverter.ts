@@ -32,10 +32,36 @@ const VALID_DATE_MODES = new Set([
 ]);
 const VALID_WEIGHT_UNITS = new Set(["Lb", "Kg"]);
 
+export interface ConversionDropCounts {
+  skippedByRule: number;
+  warmup: number;
+  missingExercise: number;
+  invalidReps: number;
+  invalidDate: number;
+  invalidWeight: number;
+  missingSessionDate: number;
+}
+
+export interface ConversionDiagnosticSamples {
+  invalidDate: string[];
+  invalidReps: string[];
+  invalidWeight: string[];
+}
+
+export interface ConversionDiagnostics {
+  totalRowsScanned: number;
+  emittedSets: number;
+  droppedCounts: ConversionDropCounts;
+  samples: ConversionDiagnosticSamples;
+  availableHeaders?: string[];
+  availableKeys?: string[];
+}
+
 export interface ConversionResult {
   outputJson: string;
   rowCount: number;
   sessionCount: number;
+  diagnostics?: ConversionDiagnostics;
 }
 
 export interface SkipRowRule {
@@ -534,18 +560,29 @@ function stripUtf8Bom(text: string): string {
 async function readTabularMatrix(
   rawBytes: Buffer,
   spec: TabularMappingSpec,
-): Promise<string[][]> {
+): Promise<{ matrix: string[][]; delimiter?: string }> {
   if (isXlsxBytes(rawBytes)) {
     const workbook = await loadWorkbook(rawBytes);
-    const sheet = spec.sheetName
-      ? workbook.getWorksheet(spec.sheetName) ?? workbook.worksheets[0]
-      : workbook.worksheets[0];
+    let sheet = workbook.worksheets[0];
+    if (spec.sheetName) {
+      const target = spec.sheetName.trim().toLowerCase();
+      const matched =
+        workbook.getWorksheet(spec.sheetName) ??
+        workbook.worksheets.find((w) => w.name.trim().toLowerCase() === target);
+      if (!matched) {
+        const available = workbook.worksheets.map((w) => JSON.stringify(w.name)).join(", ");
+        throw new Error(
+          `Worksheet "${spec.sheetName}" not found. Available worksheets: [${available}].`,
+        );
+      }
+      sheet = matched;
+    }
     if (!sheet) {
-      return [];
+      return { matrix: [] };
     }
     const bounds = usedRangeBounds(sheet);
     if (!bounds) {
-      return [];
+      return { matrix: [] };
     }
     const matrix: string[][] = [];
     for (let r = bounds.top; r <= bounds.bottom; r += 1) {
@@ -578,12 +615,12 @@ async function readTabularMatrix(
         matrix.push(cells);
       }
     }
-    return matrix;
+    return { matrix };
   }
 
   const text = stripUtf8Bom(rawBytes.toString("utf8"));
   const delimiter = spec.delimiter ?? detectDelimiter(text);
-  return parseCsv(text, delimiter);
+  return { matrix: parseCsv(text, delimiter), delimiter };
 }
 
 interface ColumnLookup {
@@ -1003,13 +1040,135 @@ function isWarmupOrSkippedSetType(rawSetType: string): boolean {
   return lc === "warmup" || lc === "warm-up" || lc === "warm up" || lc === "w";
 }
 
-function buildResult(sessions: NormalizedSession[], sets: NormalizedSet[]): ConversionResult {
+const MAX_DIAGNOSTIC_SAMPLES = 5;
+const MAX_DIAGNOSTIC_SAMPLE_CHARS = 80;
+
+function createDiagnostics(extra?: {
+  availableHeaders?: string[];
+  availableKeys?: string[];
+}): ConversionDiagnostics {
+  return {
+    totalRowsScanned: 0,
+    emittedSets: 0,
+    droppedCounts: {
+      skippedByRule: 0,
+      warmup: 0,
+      missingExercise: 0,
+      invalidReps: 0,
+      invalidDate: 0,
+      invalidWeight: 0,
+      missingSessionDate: 0,
+    },
+    samples: {
+      invalidDate: [],
+      invalidReps: [],
+      invalidWeight: [],
+    },
+    ...(extra?.availableHeaders !== undefined ? { availableHeaders: extra.availableHeaders } : {}),
+    ...(extra?.availableKeys !== undefined ? { availableKeys: extra.availableKeys } : {}),
+  };
+}
+
+function addSample(list: string[], raw: string): void {
+  if (list.length >= MAX_DIAGNOSTIC_SAMPLES) {
+    return;
+  }
+  const trimmed = raw.trim().slice(0, MAX_DIAGNOSTIC_SAMPLE_CHARS);
+  if (trimmed.length === 0 || list.includes(trimmed)) {
+    return;
+  }
+  list.push(trimmed);
+}
+
+export function formatZeroSetsError(diagnostics?: ConversionDiagnostics): string {
+  if (!diagnostics) {
+    return (
+      "Conversion produced 0 sets. Check your mapping spec (columns/setFields, dateFormat, " +
+      "headerRowIndex, delimiter, or skipRowRules) and run execute_on_sample again."
+    );
+  }
+  const dc = diagnostics.droppedCounts;
+  const parts: string[] = [];
+  const pushCount = (label: string, count: number, samples?: string[]) => {
+    if (count <= 0) return;
+    if (samples && samples.length > 0) {
+      parts.push(`${label}=${count} (e.g. ${samples.map((s) => JSON.stringify(s)).join(", ")})`);
+    } else {
+      parts.push(`${label}=${count}`);
+    }
+  };
+  pushCount("skippedByRule", dc.skippedByRule);
+  pushCount("warmup", dc.warmup);
+  pushCount("missingExercise", dc.missingExercise);
+  pushCount("invalidReps", dc.invalidReps, diagnostics.samples.invalidReps);
+  pushCount("invalidDate", dc.invalidDate, diagnostics.samples.invalidDate);
+  pushCount("invalidWeight", dc.invalidWeight, diagnostics.samples.invalidWeight);
+  pushCount("missingSessionDate", dc.missingSessionDate);
+
+  const summary =
+    parts.length > 0
+      ? `Dropped rows: ${parts.join("; ")}.`
+      : "No matching workout set rows were found.";
+  const contextParts: string[] = [];
+  if (diagnostics.availableHeaders && diagnostics.availableHeaders.length > 0) {
+    contextParts.push(
+      `Available headers: [${diagnostics.availableHeaders.map((h) => JSON.stringify(h)).join(", ")}]`,
+    );
+  }
+  if (diagnostics.availableKeys && diagnostics.availableKeys.length > 0) {
+    contextParts.push(
+      `Available keys: [${diagnostics.availableKeys.map((k) => JSON.stringify(k)).join(", ")}]`,
+    );
+  }
+  const context = contextParts.length > 0 ? ` ${contextParts.join(". ")}.` : "";
+  return (
+    `Conversion produced 0 sets across ${diagnostics.totalRowsScanned} scanned row(s). ` +
+    `${summary}${context} Update the mapping spec (columns/setFields, dateFormat, headerRowIndex, ` +
+    "delimiter, or skipRowRules) and run execute_on_sample again."
+  );
+}
+
+function buildResult(
+  sessions: NormalizedSession[],
+  sets: NormalizedSet[],
+  diagnostics?: ConversionDiagnostics,
+): ConversionResult {
   const history: NormalizedHistory = { sessions, sets };
+  if (diagnostics) {
+    diagnostics.emittedSets = sets.length;
+  }
   return {
     outputJson: JSON.stringify(history),
     rowCount: sets.length,
     sessionCount: sessions.length,
+    ...(diagnostics ? { diagnostics } : {}),
   };
+}
+
+function collectReferencedTabularColumns(spec: TabularMappingSpec): string[] {
+  const refs: string[] = [
+    spec.columns.exercise,
+    spec.columns.date,
+    spec.columns.reps,
+  ];
+  const optionalCols = [
+    spec.columns.time,
+    spec.columns.endedAt,
+    spec.columns.weight,
+    spec.columns.weightUnit,
+    spec.columns.rir,
+    spec.columns.rpe,
+    spec.columns.setType,
+    ...(spec.columns.sessionKey ?? []),
+    ...(spec.carryForwardColumns ?? []),
+    ...(spec.skipRowRules?.map((r) => r.column) ?? []),
+  ];
+  for (const col of optionalCols) {
+    if (col !== undefined) {
+      refs.push(col);
+    }
+  }
+  return [...new Set(refs.map((c) => c.trim()))];
 }
 
 async function convertTabular(
@@ -1017,13 +1176,37 @@ async function convertTabular(
   rawBytes: Buffer,
   fallbackUnit: "Lb" | "Kg",
 ): Promise<ConversionResult> {
-  const matrix = await readTabularMatrix(rawBytes, spec);
+  const { matrix, delimiter } = await readTabularMatrix(rawBytes, spec);
+  if (matrix.length === 0) {
+    throw new Error("File contains no non-empty rows.");
+  }
   const headerIdx = spec.headerRowIndex ?? 0;
-  if (matrix.length <= headerIdx + 1) {
-    return buildResult([], []);
+  if (matrix.length <= headerIdx) {
+    throw new Error(
+      `headerRowIndex ${headerIdx} is out of range; file has ${matrix.length} non-empty row(s).`,
+    );
   }
   const headerRow = matrix[headerIdx];
   const lookup = buildColumnLookup(headerRow);
+  const missingColumns = collectReferencedTabularColumns(spec).filter((colRef) => {
+    const idx = resolveColumnIndex(lookup, colRef);
+    return idx === undefined || idx < 0 || idx >= headerRow.length;
+  });
+  if (missingColumns.length > 0) {
+    const delimInfo = delimiter !== undefined ? ` delimiter=${JSON.stringify(delimiter)}` : "";
+    const headersText = headerRow.map((h) => JSON.stringify(h)).join(", ");
+    throw new Error(
+      `Column(s) not found at headerRowIndex ${headerIdx}${delimInfo}: ` +
+        `[${missingColumns.map((c) => JSON.stringify(c)).join(", ")}]. ` +
+        `Available headers: [${headersText}].`,
+    );
+  }
+
+  const diagnostics = createDiagnostics({ availableHeaders: headerRow });
+  if (matrix.length <= headerIdx + 1) {
+    return buildResult([], [], diagnostics);
+  }
+
   const carryCache = new Map<string, string>();
   const carrySet = new Set((spec.carryForwardColumns ?? []).map((c) => c.trim()));
   const multiplier = spec.weightMultiplier ?? 1;
@@ -1039,6 +1222,7 @@ async function convertTabular(
     if (row.every((cell) => cell.trim() === "")) {
       continue;
     }
+    diagnostics.totalRowsScanned += 1;
 
     const readCol = (colRef: string): string => {
       const raw = readRowCell(row, lookup, colRef);
@@ -1054,20 +1238,26 @@ async function convertTabular(
     };
 
     if (matchesSkipRules(spec.skipRowRules, readCol)) {
+      diagnostics.droppedCounts.skippedByRule += 1;
       continue;
     }
 
     if (spec.columns.setType && isWarmupOrSkippedSetType(readCol(spec.columns.setType))) {
+      diagnostics.droppedCounts.warmup += 1;
       continue;
     }
 
     const exerciseRaw = stripSupersetSuffix(readCol(spec.columns.exercise));
     if (!exerciseRaw) {
+      diagnostics.droppedCounts.missingExercise += 1;
       continue;
     }
 
-    const reps = parsePositiveReps(readCol(spec.columns.reps));
+    const repsRaw = readCol(spec.columns.reps);
+    const reps = parsePositiveReps(repsRaw);
     if (reps === null) {
+      diagnostics.droppedCounts.invalidReps += 1;
+      addSample(diagnostics.samples.invalidReps, repsRaw);
       continue;
     }
 
@@ -1075,17 +1265,22 @@ async function convertTabular(
     const timeRaw = spec.columns.time ? readCol(spec.columns.time) : undefined;
     const completedAt = parseFlexibleDate(dateRaw, dateMode, timeRaw);
     if (!completedAt) {
+      diagnostics.droppedCounts.invalidDate += 1;
+      addSample(diagnostics.samples.invalidDate, dateRaw);
       continue;
     }
 
+    const weightRaw = spec.columns.weight ? readCol(spec.columns.weight) : "";
     const weightParsed = parseWeightAndUnit(
-      spec.columns.weight ? readCol(spec.columns.weight) : "",
+      weightRaw,
       spec.columns.weightUnit ? readCol(spec.columns.weightUnit) : "",
       spec.weightUnit,
       fallbackUnit,
       multiplier,
     );
     if (!weightParsed) {
+      diagnostics.droppedCounts.invalidWeight += 1;
+      addSample(diagnostics.samples.invalidWeight, weightRaw);
       continue;
     }
 
@@ -1136,7 +1331,15 @@ async function convertTabular(
     });
   }
 
-  return buildResult(sessions, sets);
+  return buildResult(sessions, sets, diagnostics);
+}
+
+function topLevelKeysHint(root: unknown): string {
+  if (isPlainRecord(root)) {
+    const keys = Object.keys(root).slice(0, 25);
+    return ` Available top-level keys: [${keys.map((k) => JSON.stringify(k)).join(", ")}].`;
+  }
+  return "";
 }
 
 function convertJson(
@@ -1148,6 +1351,9 @@ function convertJson(
   const root: unknown = JSON.parse(text);
   const multiplier = spec.weightMultiplier ?? 1;
   const dateMode = spec.dateFormat ?? "auto";
+  const diagnostics = createDiagnostics();
+  let capturedSetKeys: string[] | undefined;
+  let capturedSessionKeys: string[] | undefined;
 
   const sessions: NormalizedSession[] = [];
   const sets: NormalizedSet[] = [];
@@ -1168,12 +1374,17 @@ function convertJson(
   if (spec.sessionsPath !== undefined) {
     const rawSessions = getOwnDotPath(root, spec.sessionsPath);
     if (!Array.isArray(rawSessions)) {
-      throw new Error(`sessionsPath "${spec.sessionsPath}" did not resolve to an array.`);
+      throw new Error(
+        `sessionsPath "${spec.sessionsPath}" did not resolve to an array.${topLevelKeysHint(root)}`,
+      );
     }
 
     rawSessions.forEach((rawSession, sIdx) => {
       if (!isPlainRecord(rawSession)) {
         return;
+      }
+      if (!capturedSessionKeys) {
+        capturedSessionKeys = Object.keys(rawSession).slice(0, 25);
       }
       const startedRaw = stringifyScalar(
         getOwnDotPath(rawSession, spec.sessionFields?.startedAt ?? "startedAt"),
@@ -1199,13 +1410,19 @@ function convertJson(
         if (!isPlainRecord(rawSet)) {
           return sessionStartedAt;
         }
+        diagnostics.totalRowsScanned += 1;
+        if (!capturedSetKeys) {
+          capturedSetKeys = Object.keys(rawSet).slice(0, 25);
+        }
         const readSetField = (path: string | undefined): string =>
           path ? stringifyScalar(getOwnDotPath(rawSet, path)) : "";
 
         if (matchesSkipRules(spec.skipRowRules, readSetField)) {
+          diagnostics.droppedCounts.skippedByRule += 1;
           return sessionStartedAt;
         }
         if (spec.setFields.setType && isWarmupOrSkippedSetType(readSetField(spec.setFields.setType))) {
+          diagnostics.droppedCounts.warmup += 1;
           return sessionStartedAt;
         }
         const exerciseNameRaw = stripSupersetSuffix(
@@ -1214,10 +1431,14 @@ function convertJson(
             "",
         );
         if (!exerciseNameRaw) {
+          diagnostics.droppedCounts.missingExercise += 1;
           return sessionStartedAt;
         }
-        const reps = parsePositiveReps(readSetField(spec.setFields.reps));
+        const repsRaw = readSetField(spec.setFields.reps);
+        const reps = parsePositiveReps(repsRaw);
         if (reps === null) {
+          diagnostics.droppedCounts.invalidReps += 1;
+          addSample(diagnostics.samples.invalidReps, repsRaw);
           return sessionStartedAt;
         }
         const setDateRaw = spec.setFields.date ? readSetField(spec.setFields.date) : "";
@@ -1226,17 +1447,22 @@ function convertJson(
           (setDateRaw ? parseFlexibleDate(setDateRaw, dateMode, setTimeRaw) : null) ??
           sessionStartedAt;
         if (!completedAt) {
+          diagnostics.droppedCounts.invalidDate += 1;
+          addSample(diagnostics.samples.invalidDate, setDateRaw || startedRaw);
           return sessionStartedAt;
         }
         const resolvedSessionStart = sessionStartedAt ?? completedAt;
+        const weightRaw = spec.setFields.weight ? readSetField(spec.setFields.weight) : "";
         const weightParsed = parseWeightAndUnit(
-          spec.setFields.weight ? readSetField(spec.setFields.weight) : "",
+          weightRaw,
           spec.setFields.weightUnit ? readSetField(spec.setFields.weightUnit) : "",
           spec.weightUnit,
           fallbackUnit,
           multiplier,
         );
         if (!weightParsed) {
+          diagnostics.droppedCounts.invalidWeight += 1;
+          addSample(diagnostics.samples.invalidWeight, weightRaw);
           return resolvedSessionStart;
         }
         if (sets.length >= MAX_OUTPUT_SETS) {
@@ -1300,57 +1526,79 @@ function convertJson(
           ...(spec.sourceApp ? { sourceApp: spec.sourceApp } : {}),
         });
       } else if (sets.length > startCount && !resolvedStart) {
+        diagnostics.droppedCounts.missingSessionDate += sets.length - startCount;
         sets.length = startCount;
       }
       void sIdx;
     });
 
-    return buildResult(sessions, sets);
+    const availableKeys = capturedSetKeys ?? capturedSessionKeys;
+    if (availableKeys) {
+      diagnostics.availableKeys = availableKeys;
+    }
+    return buildResult(sessions, sets, diagnostics);
   }
 
   // Flat rowsPath mode
   const rawRows = getOwnDotPath(root, spec.rowsPath);
   if (!Array.isArray(rawRows)) {
-    throw new Error(`rowsPath "${spec.rowsPath}" did not resolve to an array.`);
+    throw new Error(
+      `rowsPath "${spec.rowsPath}" did not resolve to an array.${topLevelKeysHint(root)}`,
+    );
   }
   const sessionIndexByKey = new Map<string, number>();
   for (const rawRow of rawRows) {
     if (!isPlainRecord(rawRow)) {
       continue;
     }
+    diagnostics.totalRowsScanned += 1;
+    if (!capturedSetKeys) {
+      capturedSetKeys = Object.keys(rawRow).slice(0, 25);
+    }
     const readRow = (path: string | undefined): string =>
       path ? stringifyScalar(getOwnDotPath(rawRow, path)) : "";
 
     if (matchesSkipRules(spec.skipRowRules, readRow)) {
+      diagnostics.droppedCounts.skippedByRule += 1;
       continue;
     }
     if (spec.setFields.setType && isWarmupOrSkippedSetType(readRow(spec.setFields.setType))) {
+      diagnostics.droppedCounts.warmup += 1;
       continue;
     }
     const exerciseNameRaw = stripSupersetSuffix(
       spec.setFields.exercise ? readRow(spec.setFields.exercise) : "",
     );
     if (!exerciseNameRaw) {
+      diagnostics.droppedCounts.missingExercise += 1;
       continue;
     }
-    const reps = parsePositiveReps(readRow(spec.setFields.reps));
+    const repsRaw = readRow(spec.setFields.reps);
+    const reps = parsePositiveReps(repsRaw);
     if (reps === null) {
+      diagnostics.droppedCounts.invalidReps += 1;
+      addSample(diagnostics.samples.invalidReps, repsRaw);
       continue;
     }
     const dateRaw = spec.setFields.date ? readRow(spec.setFields.date) : "";
     const timeRaw = spec.setFields.time ? readRow(spec.setFields.time) : undefined;
     const completedAt = parseFlexibleDate(dateRaw, dateMode, timeRaw);
     if (!completedAt) {
+      diagnostics.droppedCounts.invalidDate += 1;
+      addSample(diagnostics.samples.invalidDate, dateRaw);
       continue;
     }
+    const weightRaw = spec.setFields.weight ? readRow(spec.setFields.weight) : "";
     const weightParsed = parseWeightAndUnit(
-      spec.setFields.weight ? readRow(spec.setFields.weight) : "",
+      weightRaw,
       spec.setFields.weightUnit ? readRow(spec.setFields.weightUnit) : "",
       spec.weightUnit,
       fallbackUnit,
       multiplier,
     );
     if (!weightParsed) {
+      diagnostics.droppedCounts.invalidWeight += 1;
+      addSample(diagnostics.samples.invalidWeight, weightRaw);
       continue;
     }
     if (sets.length >= MAX_OUTPUT_SETS) {
@@ -1393,7 +1641,10 @@ function convertJson(
     });
   }
 
-  return buildResult(sessions, sets);
+  if (capturedSetKeys) {
+    diagnostics.availableKeys = capturedSetKeys;
+  }
+  return buildResult(sessions, sets, diagnostics);
 }
 
 export async function executeMappingSpec(

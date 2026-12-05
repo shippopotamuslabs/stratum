@@ -443,6 +443,112 @@ describe("dispatchTool", () => {
     assert.equal(firstProgress?.message, DEFAULT_INTENT.execute_on_full);
   });
 
+  it("execute_on_sample fails closed with diagnostics when 0 sets are emitted", async () => {
+    const jobRef = new FakeJobRef({});
+    const storage = new FakeToolStorage();
+    seedSpecAndInputs(storage);
+    const result = await dispatchTool(
+      "execute_on_sample",
+      { intent: "Testing sample" },
+      toolCtx(jobRef, storage, {
+        runConverter: async () => ({
+          outputJson: JSON.stringify({ sessions: [], sets: [] }),
+          rowCount: 0,
+          sessionCount: 0,
+          diagnostics: {
+            totalRowsScanned: 3,
+            emittedSets: 0,
+            droppedCounts: {
+              skippedByRule: 0,
+              warmup: 0,
+              missingExercise: 0,
+              invalidReps: 0,
+              invalidDate: 3,
+              invalidWeight: 0,
+              missingSessionDate: 0,
+            },
+            samples: {
+              invalidDate: ["28.12.2025"],
+              invalidReps: [],
+              invalidWeight: [],
+            },
+            availableHeaders: ["Date", "Exercise", "Weight", "Reps"],
+          },
+        }),
+      }),
+    );
+
+    assert.equal(result.isError, true);
+    assert.match(result.content, /0 sets across 3 scanned row/);
+    assert.match(result.content, /invalidDate=3 \(e\.g\. "28\.12\.2025"\)/);
+    assert.match(result.content, /Available headers:/);
+    assert.ok(!String(jobRef.data.progressMessage ?? "").includes("Sample looks good"));
+  });
+
+  it("execute_on_sample includes diagnostics when some rows succeed and others are dropped", async () => {
+    const jobRef = new FakeJobRef({});
+    const storage = new FakeToolStorage();
+    seedSpecAndInputs(storage);
+    const result = await dispatchTool(
+      "execute_on_sample",
+      { intent: "Testing sample" },
+      toolCtx(jobRef, storage, {
+        runConverter: async () =>
+          conversionSuccess({
+            rowCount: 1,
+            sessionCount: 1,
+            diagnostics: {
+              totalRowsScanned: 2,
+              emittedSets: 1,
+              droppedCounts: {
+                skippedByRule: 0,
+                warmup: 1,
+                missingExercise: 0,
+                invalidReps: 0,
+                invalidDate: 0,
+                invalidWeight: 0,
+                missingSessionDate: 0,
+              },
+              samples: { invalidDate: [], invalidReps: [], invalidWeight: [] },
+              availableHeaders: ["exercise_name", "weight", "reps", "timestamp"],
+            },
+          }),
+      }),
+    );
+
+    assert.equal(result.isError, false);
+    const payload = JSON.parse(result.content) as {
+      rowCount: number;
+      diagnostics?: { droppedCounts: { warmup: number } };
+    };
+    assert.equal(payload.rowCount, 1);
+    assert.equal(payload.diagnostics?.droppedCounts.warmup, 1);
+  });
+
+  it("execute_on_full fails closed and writes no conversion when 0 sets are emitted", async () => {
+    const jobRef = new FakeJobRef({});
+    const storage = new FakeToolStorage();
+    seedSpecAndInputs(storage);
+    const result = await dispatchTool(
+      "execute_on_full",
+      { intent: "Full history convert" },
+      toolCtx(jobRef, storage, {
+        runConverter: async () => ({
+          outputJson: JSON.stringify({ sessions: [], sets: [] }),
+          rowCount: 0,
+          sessionCount: 0,
+        }),
+      }),
+    );
+
+    assert.equal(result.isError, true);
+    assert.equal(result.conversionUpdated, false);
+    assert.match(result.content, /0 sets/);
+    assert.equal(jobRef.data.latestConversion, undefined);
+    const conversionPaths = [...storage.files.keys()].filter((k) => k.includes("/conversions/"));
+    assert.equal(conversionPaths.length, 0);
+  });
+
   it("returns error for unknown tool name", async () => {
     const jobRef = new FakeJobRef({});
     const storage = new FakeToolStorage();

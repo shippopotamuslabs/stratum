@@ -357,6 +357,82 @@ describe("runImportAgentSessionWithDeps", () => {
       ),
     );
   });
+
+  it("recovers via real executeMappingSpec after wrong column error returns available headers", async () => {
+    const csvSample = "LiftName,Date,Weight,Reps\nBench Press,2025-05-01,185,5\n";
+    const jobRef = new FakeJobRef(baseJobData());
+    const storage = new FakeToolStorage();
+    storage.files.set(jobRef.data.sampleStoragePath as string, Buffer.from(csvSample, "utf8"));
+    storage.files.set(jobRef.data.rawStoragePath as string, Buffer.from(csvSample, "utf8"));
+
+    const observedToolInputs: string[] = [];
+    const completions = [
+      makeCompletion([
+        makeToolCall("tc-1", "write_conversion_spec", {
+          intent: "Mapping CSV",
+          spec: {
+            kind: "tabular",
+            columns: { exercise: "Exercise", date: "Date", weight: "Weight", reps: "Reps" },
+          },
+        }),
+      ]),
+      makeCompletion([makeToolCall("tc-2", "execute_on_sample", { intent: "Testing sample" })]),
+      makeCompletion([
+        makeToolCall("tc-3", "write_conversion_spec", {
+          intent: "Fixing exercise column name",
+          spec: {
+            kind: "tabular",
+            columns: { exercise: "LiftName", date: "Date", weight: "Weight", reps: "Reps" },
+          },
+        }),
+      ]),
+      makeCompletion([makeToolCall("tc-4", "execute_on_sample", { intent: "Re-testing sample" })]),
+      makeCompletion([makeToolCall("tc-5", "execute_on_full", { intent: "Full convert" })]),
+    ];
+
+    const result = await runImportAgentSessionWithDeps({
+      jobRef,
+      getJob: async () => ({
+        sampleStoragePath: jobRef.data.sampleStoragePath as string,
+        rawStoragePath: jobRef.data.rawStoragePath as string,
+        specStoragePath: jobRef.data.specStoragePath as string | undefined,
+        latestConversion: jobRef.data.latestConversion as { storagePath?: string } | undefined,
+      }),
+      updateJob: (p) => jobRef.update(p),
+      readJobConversionPath: async () =>
+        (jobRef.data.latestConversion as { storagePath?: string } | undefined)?.storagePath,
+      downloadSample: async () => csvSample,
+      createCompletion: async (messages) => {
+        const lastTool = [...messages].reverse().find((m) => m.role === "tool");
+        if (typeof lastTool?.content === "string") {
+          observedToolInputs.push(lastTool.content);
+        }
+        const next = completions.shift();
+        if (!next) throw new Error("Unexpected completion request");
+        return next;
+      },
+      dispatchTool,
+      buildToolContext: (job, ref) => ({
+        uid: UID,
+        jobId: JOB_ID,
+        jobRef: ref,
+        sampleStoragePath: job.sampleStoragePath,
+        rawStoragePath: job.rawStoragePath,
+        storage,
+      }),
+    });
+
+    assert.equal(result.status, "ready");
+    assert.equal(jobRef.data.status, "ready");
+    assert.ok(
+      observedToolInputs.some(
+        (msg) =>
+          msg.startsWith("ERROR:") &&
+          msg.includes('"Exercise"') &&
+          msg.includes('Available headers: ["LiftName", "Date", "Weight", "Reps"]'),
+      ),
+    );
+  });
 });
 
 describe("handleBlobGate", () => {
