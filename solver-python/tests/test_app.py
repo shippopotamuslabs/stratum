@@ -46,6 +46,42 @@ def test_malformed_payload_is_400():
     assert "error" in body
 
 
+def test_unbounded_dimensions_and_targets_rejected_400():
+    bad_days = tiny_request()
+    bad_days["context"]["trainingDaysPerWeek"] = 100000
+    status, body = handle_solve(1, bad_days)
+    assert status == 400
+    assert "trainingDaysPerWeek" in body["error"]
+
+    bad_cycle = tiny_request()
+    bad_cycle["context"]["cycleLength"] = 10000
+    status, body = handle_solve(1, bad_cycle)
+    assert status == 400
+    assert "cycleLength" in body["error"]
+
+    bad_session = tiny_request()
+    bad_session["context"]["sessionLengthMinutes"] = 500
+    status, body = handle_solve(1, bad_session)
+    assert status == 400
+    assert "sessionLengthMinutes" in body["error"]
+
+    bad_target = tiny_request()
+    first_muscle = next(iter(bad_target["weeklyTargets"]))
+    bad_target["weeklyTargets"][first_muscle]["max"] = 500.0
+    status, body = handle_solve(1, bad_target)
+    assert status == 400
+    assert "weeklyTargets" in body["error"]
+
+    oversized_lifts = tiny_request()
+    sample_lift = next(iter(oversized_lifts["context"]["liftsById"].values()))
+    oversized_lifts["context"]["liftsById"] = {
+        f"lift-{i}": dict(sample_lift, id=f"lift-{i}") for i in range(501)
+    }
+    status, body = handle_solve(1, oversized_lifts)
+    assert status == 400
+    assert "liftsById" in body["error"]
+
+
 def test_tiny_request_solves_with_low_tier_property():
     from .support import assert_no_back_to_back_low_tier_small_isolation
 

@@ -215,10 +215,15 @@ class SynthesisModel:
 
     def check_feasible_configuration(self) -> None:
         session_count = self.session_count
-        if self.context["trainingDaysPerWeek"] < 1:
+        if session_count < 1 or session_count > 14:
             raise SolverConfigError(
-                "trainingDaysPerWeek must be at least 1 "
-                f"(was {self.context['trainingDaysPerWeek']})"
+                "trainingDaysPerWeek must be between 1 and 14 "
+                f"(was {session_count})"
+            )
+        cycle_length = self.context.get("cycleLength")
+        if cycle_length is not None and (cycle_length < 1 or cycle_length > 14):
+            raise SolverConfigError(
+                f"cycleLength must be between 1 and 14 (was {cycle_length})"
             )
         for muscle, target in self.weekly_targets.items():
             level = self.context["specialization"].get(muscle, "Maintenance")

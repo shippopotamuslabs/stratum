@@ -14,6 +14,7 @@
     "weeklyTargets": {
       "description": "Weekly volume targets keyed by MuscleGroup name. From planWeeklyVolume: min = MEV floor, aim = weekly aim, max = weekly ceiling, in hard-set credits.",
       "type": "object",
+      "maxProperties": 30,
       "propertyNames": { "$ref": "#/$defs/muscleGroup" },
       "additionalProperties": { "$ref": "#/$defs/weeklyVolumeTarget" }
     },
@@ -121,15 +122,21 @@
       "properties": {
         "min": {
           "description": "MEV floor in hard-set credits. 0 when the muscle has no minimum.",
-          "type": "number"
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
         },
         "aim": {
           "description": "Weekly aim in hard-set credits.",
-          "type": "number"
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
         },
         "max": {
           "description": "Weekly ceiling in hard-set credits.",
-          "type": "number"
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
         }
       }
     },
@@ -161,58 +168,70 @@
         },
         "sessionLengthMinutes": {
           "description": "Target session length in minutes, or null when unset (no session time cap).",
-          "type": ["integer", "null"]
+          "type": ["integer", "null"],
+          "minimum": 1,
+          "maximum": 240
         },
         "trainingDaysPerWeek": {
-          "description": "Training session count for this generation (N). MUST be >= 1.",
+          "description": "Training session count for this generation (N). MUST be >= 1 and <= 6.",
           "type": "integer",
-          "minimum": 1
+          "minimum": 1,
+          "maximum": 6
         },
         "specialization": {
           "description": "Per-muscle specialization level. Muscles absent from this map default to Maintenance.",
           "type": "object",
+          "maxProperties": 30,
           "propertyNames": { "$ref": "#/$defs/muscleGroup" },
           "additionalProperties": { "$ref": "#/$defs/specializationLevel" }
         },
         "liftsById": {
           "description": "Lift catalog entries keyed by lift id.",
           "type": "object",
+          "maxProperties": 500,
           "additionalProperties": { "$ref": "#/$defs/liftContext" }
         },
         "muscleVolumeSnapshotsByMuscle": {
           "description": "Per-muscle MV/PV/RC snapshots keyed by MuscleGroup name.",
           "type": "object",
+          "maxProperties": 30,
           "additionalProperties": { "$ref": "#/$defs/muscleVolumeSnapshot" }
         },
         "volumeCorrelationsByMuscle": {
           "description": "Per-muscle dose/response correlations keyed by MuscleGroup name.",
           "type": "object",
+          "maxProperties": 30,
           "additionalProperties": { "$ref": "#/$defs/volumeCorrelation" }
         },
         "enabledLiftIds": {
           "description": "Lift ids the user enabled for this program.",
           "type": "array",
+          "maxItems": 500,
           "items": { "type": "string" }
         },
         "movementPatternByLiftId": {
           "description": "Resolved movement pattern per lift id; null when the lift has no pattern override.",
           "type": "object",
+          "maxProperties": 500,
           "additionalProperties": { "$ref": "#/$defs/nullableMovementPattern" }
         },
         "liftEffectivenessByLiftId": {
           "description": "Per-lift effectiveness rank/evidence keyed by lift id.",
           "type": "object",
+          "maxProperties": 500,
           "additionalProperties": { "$ref": "#/$defs/liftEffectivenessEntry" }
         },
         "restSlotIndices": {
           "description": "Optional cycle-space rest pattern: indices in [0, cycleLength). Omitted when unset (server applies defaults).",
           "type": "array",
-          "items": { "type": "integer", "minimum": 0 }
+          "maxItems": 14,
+          "items": { "type": "integer", "minimum": 0, "maximum": 13 }
         },
         "cycleLength": {
           "description": "Optional full cycle length (train + rest slots). Omitted when unset (server applies defaults).",
           "type": "integer",
-          "minimum": 1
+          "minimum": 1,
+          "maximum": 14
         }
       }
     },

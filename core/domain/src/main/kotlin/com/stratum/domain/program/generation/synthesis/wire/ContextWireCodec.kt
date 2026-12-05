@@ -24,6 +24,36 @@ import com.stratum.domain.program.generation.context.VolumeSnapshotSource
 import com.stratum.domain.program.generation.volume.WeeklyVolumeTarget
 import com.stratum.domain.program.generation.volume.WeeklyVolumeTargets
 
+private const val MAX_TRAINING_DAYS_PER_WEEK = 6
+private const val MAX_CYCLE_LENGTH = 14
+private const val MAX_SESSION_LENGTH_MINUTES = 240
+private const val MAX_MUSCLE_ENTRIES = 30
+private const val MAX_LIFT_ENTRIES = 500
+private const val MAX_WEEKLY_TARGET_SETS = 100.0
+private const val MAX_INCREMENT_TIERS = 64
+
+private fun requireBoundedInt(value: Int, name: String, min: Int, max: Int): Int {
+    require(value in min..max) { "$name must be in $min..$max (was $value)" }
+    return value
+}
+
+private fun requireBoundedTarget(value: Double, name: String): Double {
+    require(value.isFinite() && value in 0.0..MAX_WEEKLY_TARGET_SETS) {
+        "$name must be in 0.0..$MAX_WEEKLY_TARGET_SETS (was $value)"
+    }
+    return value
+}
+
+private fun <T> Map<String, T>.requireBoundedSize(name: String, maxEntries: Int): Map<String, T> {
+    require(size <= maxEntries) { "$name exceeds maximum size of $maxEntries" }
+    return this
+}
+
+private fun <T> List<T>.requireBoundedSize(name: String, maxItems: Int): List<T> {
+    require(size <= maxItems) { "$name exceeds maximum size of $maxItems" }
+    return this
+}
+
 // region Weekly targets
 
 internal fun encodeWeeklyTargets(targets: WeeklyVolumeTargets): String =
@@ -39,12 +69,12 @@ internal fun encodeWeeklyTargets(targets: WeeklyVolumeTargets): String =
     )
 
 internal fun decodeWeeklyTargets(obj: JsonObject): WeeklyVolumeTargets =
-    obj.entries.mapValues { (_, value) ->
+    obj.entries.requireBoundedSize("weeklyTargets", MAX_MUSCLE_ENTRIES).mapValues { (_, value) ->
         val t = value.requireAsObject("weeklyTargets entry")
         WeeklyVolumeTarget(
-            min = t.requireDouble("min"),
-            aim = t.requireDouble("aim"),
-            max = t.requireDouble("max"),
+            min = requireBoundedTarget(t.requireDouble("min"), "weeklyTargets.min"),
+            aim = requireBoundedTarget(t.requireDouble("aim"), "weeklyTargets.aim"),
+            max = requireBoundedTarget(t.requireDouble("max"), "weeklyTargets.max"),
         )
     }
 
@@ -117,56 +147,93 @@ internal fun encodeContext(context: ProgramGenerationContext): String =
         },
     )
 
-internal fun decodeContext(obj: JsonObject): ProgramGenerationContext =
-    ProgramGenerationContext(
+internal fun decodeContext(obj: JsonObject): ProgramGenerationContext {
+    val sessionLength =
+        obj.optionalInt("sessionLengthMinutes")?.let {
+            requireBoundedInt(it, "sessionLengthMinutes", 1, MAX_SESSION_LENGTH_MINUTES)
+        }
+    val trainingDays =
+        requireBoundedInt(
+            obj.requireInt("trainingDaysPerWeek"),
+            "trainingDaysPerWeek",
+            1,
+            MAX_TRAINING_DAYS_PER_WEEK,
+        )
+    val cycleLength =
+        obj.optionalInt("cycleLength")?.let {
+            requireBoundedInt(it, "cycleLength", 1, MAX_CYCLE_LENGTH)
+        }
+    val restSlotIndices =
+        obj["restSlotIndices"]?.asArrayOrNull()?.values?.requireBoundedSize("restSlotIndices", MAX_CYCLE_LENGTH)?.map {
+            requireBoundedInt(
+                it.asIntOrNull() ?: error("Expected int in restSlotIndices"),
+                "restSlotIndices[]",
+                0,
+                MAX_CYCLE_LENGTH - 1,
+            )
+        }?.toSet()
+
+    return ProgramGenerationContext(
         trainingAge = obj.requireString("trainingAge"),
         lastTrained = obj.optionalString("lastTrained"),
-        sessionLengthMinutes = obj.optionalInt("sessionLengthMinutes"),
-        trainingDaysPerWeek = obj.requireInt("trainingDaysPerWeek"),
+        sessionLengthMinutes = sessionLength,
+        trainingDaysPerWeek = trainingDays,
         specialization =
-            obj.requireObject("specialization").entries.mapKeys { (k, _) ->
-                enumValueOf<MuscleGroup>(k)
-            }.mapValues { (_, v) ->
-                enumValueOf<SpecializationLevel>(
-                    v.asStringOrNull() ?: error("Expected specialization level string"),
-                )
-            },
-        liftsById =
-            obj.requireObject("liftsById").entries.mapValues { (_, v) ->
-                decodeLiftContext(v.requireAsObject("liftsById entry"))
-            },
-        muscleVolumeSnapshotsByMuscle =
-            obj.requireObject("muscleVolumeSnapshotsByMuscle").entries.mapValues { (_, v) ->
-                decodeMuscleVolumeSnapshot(v.requireAsObject("snapshot"))
-            },
-        volumeCorrelationsByMuscle =
-            obj.requireObject("volumeCorrelationsByMuscle").entries.mapValues { (_, v) ->
-                decodeVolumeCorrelation(v.requireAsObject("correlation"))
-            },
-        enabledLiftIds =
-            obj.requireArray("enabledLiftIds").values.map {
-                it.asStringOrNull() ?: error("Expected string lift id")
-            }.toSet(),
-        movementPatternByLiftId =
-            obj.requireObject("movementPatternByLiftId").entries.mapValues { (_, v) ->
-                if (v.isNull()) {
-                    null
-                } else {
-                    enumValueOf<MovementPattern>(
-                        v.asStringOrNull() ?: error("Expected pattern string or null"),
+            obj.requireObject("specialization").entries
+                .requireBoundedSize("specialization", MAX_MUSCLE_ENTRIES)
+                .mapKeys { (k, _) ->
+                    enumValueOf<MuscleGroup>(k)
+                }.mapValues { (_, v) ->
+                    enumValueOf<SpecializationLevel>(
+                        v.asStringOrNull() ?: error("Expected specialization level string"),
                     )
-                }
-            },
+                },
+        liftsById =
+            obj.requireObject("liftsById").entries
+                .requireBoundedSize("liftsById", MAX_LIFT_ENTRIES)
+                .mapValues { (_, v) ->
+                    decodeLiftContext(v.requireAsObject("liftsById entry"))
+                },
+        muscleVolumeSnapshotsByMuscle =
+            obj.requireObject("muscleVolumeSnapshotsByMuscle").entries
+                .requireBoundedSize("muscleVolumeSnapshotsByMuscle", MAX_MUSCLE_ENTRIES)
+                .mapValues { (_, v) ->
+                    decodeMuscleVolumeSnapshot(v.requireAsObject("snapshot"))
+                },
+        volumeCorrelationsByMuscle =
+            obj.requireObject("volumeCorrelationsByMuscle").entries
+                .requireBoundedSize("volumeCorrelationsByMuscle", MAX_MUSCLE_ENTRIES)
+                .mapValues { (_, v) ->
+                    decodeVolumeCorrelation(v.requireAsObject("correlation"))
+                },
+        enabledLiftIds =
+            obj.requireArray("enabledLiftIds").values
+                .requireBoundedSize("enabledLiftIds", MAX_LIFT_ENTRIES)
+                .map {
+                    it.asStringOrNull() ?: error("Expected string lift id")
+                }.toSet(),
+        movementPatternByLiftId =
+            obj.requireObject("movementPatternByLiftId").entries
+                .requireBoundedSize("movementPatternByLiftId", MAX_LIFT_ENTRIES)
+                .mapValues { (_, v) ->
+                    if (v.isNull()) {
+                        null
+                    } else {
+                        enumValueOf<MovementPattern>(
+                            v.asStringOrNull() ?: error("Expected pattern string or null"),
+                        )
+                    }
+                },
         liftEffectivenessByLiftId =
-            obj.requireObject("liftEffectivenessByLiftId").entries.mapValues { (_, v) ->
-                decodeLiftEffectiveness(v.requireAsObject("effectiveness"))
-            },
-        restSlotIndices =
-            obj["restSlotIndices"]?.asArrayOrNull()?.values?.map {
-                it.asIntOrNull() ?: error("Expected int in restSlotIndices")
-            }?.toSet(),
-        cycleLength = obj.optionalInt("cycleLength"),
+            obj.requireObject("liftEffectivenessByLiftId").entries
+                .requireBoundedSize("liftEffectivenessByLiftId", MAX_LIFT_ENTRIES)
+                .mapValues { (_, v) ->
+                    decodeLiftEffectiveness(v.requireAsObject("effectiveness"))
+                },
+        restSlotIndices = restSlotIndices,
+        cycleLength = cycleLength,
     )
+}
 
 private fun encodeLiftContext(lift: LiftContext): String =
     jsonObject(
@@ -197,17 +264,23 @@ private fun decodeLiftContext(obj: JsonObject): LiftContext =
         name = obj.requireString("name"),
         movementPattern = obj.optionalString("movementPattern")?.let { enumValueOf<MovementPattern>(it) },
         movementPatterns =
-            obj.requireArray("movementPatterns").values.map {
-                enumValueOf<MovementPattern>(it.asStringOrNull() ?: error("Expected pattern"))
-            }.toSet(),
+            obj.requireArray("movementPatterns").values
+                .requireBoundedSize("movementPatterns", MAX_MUSCLE_ENTRIES)
+                .map {
+                    enumValueOf<MovementPattern>(it.asStringOrNull() ?: error("Expected pattern"))
+                }.toSet(),
         primaryMuscles =
-            obj.requireArray("primaryMuscles").values.map {
-                enumValueOf<MuscleGroup>(it.asStringOrNull() ?: error("Expected muscle"))
-            }.toSet(),
+            obj.requireArray("primaryMuscles").values
+                .requireBoundedSize("primaryMuscles", MAX_MUSCLE_ENTRIES)
+                .map {
+                    enumValueOf<MuscleGroup>(it.asStringOrNull() ?: error("Expected muscle"))
+                }.toSet(),
         secondaryMuscles =
-            obj.requireArray("secondaryMuscles").values.map {
-                enumValueOf<MuscleGroup>(it.asStringOrNull() ?: error("Expected muscle"))
-            }.toSet(),
+            obj.requireArray("secondaryMuscles").values
+                .requireBoundedSize("secondaryMuscles", MAX_MUSCLE_ENTRIES)
+                .map {
+                    enumValueOf<MuscleGroup>(it.asStringOrNull() ?: error("Expected muscle"))
+                }.toSet(),
         mainstream = obj.optionalBoolean("mainstream"),
         progressTrend = obj.optionalString("progressTrend"),
         proven = obj.optionalBoolean("proven"),
@@ -223,9 +296,11 @@ private fun decodeLiftContext(obj: JsonObject): LiftContext =
                 ?.let { FatigueProfile.parseOrNull(it) }
                 ?: FatigueProfile.Low,
         incrementTiers =
-            (obj["incrementTiers"] as? JsonArray)?.values?.map {
-                decodeIncrementTier(it.requireAsObject("incrementTier"))
-            } ?: emptyList(),
+            (obj["incrementTiers"] as? JsonArray)?.values
+                ?.requireBoundedSize("incrementTiers", MAX_INCREMENT_TIERS)
+                ?.map {
+                    decodeIncrementTier(it.requireAsObject("incrementTier"))
+                } ?: emptyList(),
         estimatedOneRm = decodeWeightOrNull(obj["estimatedOneRm"]),
     )
 

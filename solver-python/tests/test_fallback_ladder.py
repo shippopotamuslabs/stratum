@@ -156,19 +156,33 @@ def test_ladder_returns_l0_solution_on_fixtures(name):
 @pytest.mark.slow
 def test_ladder_solves_extreme_all_train_narrow():
     """Guarantee probe: 7 gap-1 adjacencies incl. wrap; L1 must still solve."""
+    # Construct decoded state directly: wire contract clamps trainingDaysPerWeek at 6,
+    # while this internal stress test probes a 7-consecutive-day cycle on SynthesisModel.
     payload = tiny_request(
-        training_days=7,
+        training_days=6,
         specialization=dict(TINY_SPEC),
         targets={k: dict(v) for k, v in TINY_TARGETS.items()},
         session_length_minutes=60,
         rest_slot_indices=[],
         cycle_length=7,
     )
+    decoded = W.decode_request(payload)
+    decoded["context"]["trainingDaysPerWeek"] = 7
+    payload["context"]["trainingDaysPerWeek"] = 7
     with pytest.raises(SolverInfeasibleError):
-        _l0_solve(payload, max_time_seconds=fixture_deadline())
-    response = solve_payload(payload, max_time_seconds=fixture_deadline())
+        SynthesisModel(
+            decoded["weeklyTargets"], decoded["context"], relaxation=L0_FULL
+        ).solve(max_time_seconds=fixture_deadline())
+    solution, _level = _solve_with_fallback(
+        decoded,
+        max_time_seconds=fixture_deadline(),
+        num_search_workers=None,
+    )
+    response = W.encode_response(solution)
     _validate(response)
-    assert_no_back_to_back_low_tier_small_isolation(payload, response)
+    assert_no_back_to_back_low_tier_small_isolation(
+        payload, response, decoded_request=decoded
+    )
 
 
 def test_invalid_relaxation_level_rejected():
