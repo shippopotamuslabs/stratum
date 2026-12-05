@@ -17,6 +17,7 @@ import {
   convertProgramTemplateWithLlm,
   buildProgramTemplateCompletionParams,
 } from "./llm/programTemplateLlmConvert";
+import { isOwnedProgramImportStoragePath } from "./programImportPath";
 import { assertWithinSizeLimit } from "./programTemplateLimits";
 import type { NormalizedProgramTemplate } from "./deterministic/types";
 
@@ -48,10 +49,10 @@ export async function customLlmProgramConvert(
   const jobSnap = await deps.jobRef.get();
   const jobData = jobSnap.data();
   const rawStoragePath = jobData?.rawStoragePath;
-  if (typeof rawStoragePath !== "string" || rawStoragePath.length === 0) {
+  if (!isOwnedProgramImportStoragePath(deps.uid, deps.jobId, rawStoragePath)) {
     return {
       status: "rejected",
-      errorMessage: "Missing upload path.",
+      errorMessage: "Invalid upload storage path.",
       progressMessage: "Unsupported file format",
     };
   }
