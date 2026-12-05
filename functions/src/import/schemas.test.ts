@@ -14,8 +14,8 @@ import { VALID_NORMALIZED } from "./testFixtures";
 describe("sanitizeIntent", () => {
   it("returns fallback when intent missing", () => {
     assert.equal(
-      sanitizeIntent(undefined, "write_conversion_script"),
-      DEFAULT_INTENT.write_conversion_script,
+      sanitizeIntent(undefined, "write_conversion_spec"),
+      DEFAULT_INTENT.write_conversion_spec,
     );
   });
 
@@ -63,7 +63,7 @@ describe("sanitizeClientProgressMessage", () => {
 
 describe("PHASE_BY_TOOL", () => {
   it("maps each tool to a progress phase", () => {
-    assert.equal(PHASE_BY_TOOL.write_conversion_script, "creating_converter");
+    assert.equal(PHASE_BY_TOOL.write_conversion_spec, "creating_converter");
     assert.equal(PHASE_BY_TOOL.execute_on_sample, "validating_sample");
     assert.equal(PHASE_BY_TOOL.execute_on_full, "converting_full");
   });

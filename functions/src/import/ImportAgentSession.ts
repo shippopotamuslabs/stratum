@@ -15,6 +15,7 @@ import {
   buildImportAgentUserPrompt,
 } from "./importDomainRules";
 import { parseFallbackWeightUnit } from "./weightUnit";
+import { renderSampleForAgent } from "./mappingConverter";
 
 export const MAX_TURNS = 15;
 export const MAX_BLOB_NUDGES = 5;
@@ -35,7 +36,7 @@ export interface ImportAgentJob {
   sampleStoragePath: string;
   rawStoragePath: string;
   fullSliceStoragePath?: string;
-  scriptStoragePath?: string;
+  specStoragePath?: string;
   latestConversion?: { storagePath?: string };
   /** User import-session fallback when file omits units. */
   fallbackWeightUnit?: "Lb" | "Kg" | string;
@@ -222,7 +223,7 @@ export async function runImportAgentSession(
         sampleStoragePath: data.sampleStoragePath as string,
         rawStoragePath: data.rawStoragePath as string,
         fullSliceStoragePath: data.fullSliceStoragePath as string | undefined,
-        scriptStoragePath: data.scriptStoragePath as string | undefined,
+        specStoragePath: data.specStoragePath as string | undefined,
         latestConversion: data.latestConversion as { storagePath?: string } | undefined,
         fallbackWeightUnit: data.fallbackWeightUnit as string | undefined,
       };
@@ -238,7 +239,7 @@ export async function runImportAgentSession(
     async downloadSample(path) {
       const bucket = getStorage().bucket();
       const [sampleBytes] = await bucket.file(path).download();
-      return sampleBytes.toString("utf8");
+      return renderSampleForAgent(sampleBytes, 50_000);
     },
     async createCompletion(messages) {
       return client.chat.completions.create({

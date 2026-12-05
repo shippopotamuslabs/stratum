@@ -2,7 +2,12 @@ import { FieldValue, Timestamp } from "firebase-admin/firestore";
 import { detectAndParse } from "./deterministic/formatDetector";
 import { matchesStratumLogExport } from "./deterministic/stratumLogParser";
 import { limitSamplePreview } from "./sliceExport";
-import { runPythonSandbox, type SandboxResult } from "./pythonSandbox";
+import {
+  executeMappingSpec,
+  validateMappingSpec,
+  type ConversionResult,
+  type HistoryMappingSpec,
+} from "./mappingConverter";
 import type { JobRef } from "./jobRef";
 import { createAdminToolStorage, type ToolStorage } from "./toolStorage";
 import {
@@ -22,7 +27,19 @@ export interface ToolContext {
   rawStoragePath: string;
   fullSliceStoragePath?: string;
   storage?: ToolStorage;
-  runSandbox?: (scriptPath: string, inputPath: string) => Promise<SandboxResult>;
+  runConverter?: (
+    spec: HistoryMappingSpec,
+    inputBytes: Buffer,
+    fallbackWeightUnit: "Lb" | "Kg",
+  ) => Promise<ConversionResult>;
+}
+
+/**
+ * Canonical server-only Storage path for an import job's declarative mapping spec.
+ * Clients have no read or write access to `/imports/{uid}/{jobId}/spec/`.
+ */
+export function canonicalSpecStoragePath(uid: string, jobId: string): string {
+  return `imports/${uid}/${jobId}/spec/mapping.json`;
 }
 
 function resolveStorage(ctx: ToolContext): ToolStorage {
@@ -67,15 +84,31 @@ async function detectFormatFromPath(
   return undefined;
 }
 
-async function invokeSandbox(
-  ctx: ToolContext,
-  scriptPath: string,
-  inputPath: string,
-): Promise<SandboxResult> {
-  if (ctx.runSandbox) {
-    return ctx.runSandbox(scriptPath, inputPath);
+async function loadValidatedSpec(ctx: ToolContext): Promise<HistoryMappingSpec | null> {
+  const storage = resolveStorage(ctx);
+  const specPath = canonicalSpecStoragePath(ctx.uid, ctx.jobId);
+  let specBytes: Buffer;
+  try {
+    specBytes = await storage.download(specPath);
+  } catch {
+    return null;
   }
-  return runPythonSandbox(scriptPath, inputPath, resolveStorage(ctx).bucket());
+  const parsed: unknown = JSON.parse(specBytes.toString("utf8"));
+  return validateMappingSpec(parsed);
+}
+
+async function invokeConverter(
+  ctx: ToolContext,
+  spec: HistoryMappingSpec,
+  inputPath: string,
+  fallbackWeightUnit: "Lb" | "Kg",
+): Promise<ConversionResult> {
+  const storage = resolveStorage(ctx);
+  const inputBytes = await storage.download(inputPath);
+  if (ctx.runConverter) {
+    return ctx.runConverter(spec, inputBytes, fallbackWeightUnit);
+  }
+  return executeMappingSpec(spec, inputBytes, fallbackWeightUnit);
 }
 
 export async function dispatchTool(
@@ -96,12 +129,12 @@ export async function dispatchTool(
 
   try {
     switch (toolName) {
-      case "write_conversion_script":
-        return await writeConversionScript(args, ctx);
+      case "write_conversion_spec":
+        return await writeConversionSpec(args, ctx);
       case "execute_on_sample":
-        return await executeOnSample(args, ctx);
+        return await executeOnSample(ctx);
       case "execute_on_full":
-        return await executeOnFull(args, ctx);
+        return await executeOnFull(ctx);
       default:
         return { content: `Unknown tool: ${toolName}`, isError: true, conversionUpdated: false };
     }
@@ -118,48 +151,53 @@ export async function dispatchTool(
   }
 }
 
-async function writeConversionScript(
+async function writeConversionSpec(
   args: Record<string, unknown>,
   ctx: ToolContext,
 ): Promise<{ content: string; isError: boolean; conversionUpdated: boolean }> {
-  const script = args.script;
-  if (typeof script !== "string" || script.trim().length === 0) {
-    return { content: "script is required", isError: true, conversionUpdated: false };
+  let rawSpec: unknown = args.spec;
+  if (typeof rawSpec === "string") {
+    try {
+      rawSpec = JSON.parse(rawSpec);
+    } catch {
+      return { content: "spec must be a valid JSON object", isError: true, conversionUpdated: false };
+    }
   }
-  const scriptPath = `imports/${ctx.uid}/${ctx.jobId}/script/converter.py`;
+  if (!rawSpec || typeof rawSpec !== "object" || Array.isArray(rawSpec)) {
+    return { content: "spec is required", isError: true, conversionUpdated: false };
+  }
+
+  const validated = validateMappingSpec(rawSpec);
+  const specPath = canonicalSpecStoragePath(ctx.uid, ctx.jobId);
   const storage = resolveStorage(ctx);
-  await storage.save(scriptPath, script, "text/plain");
+  await storage.save(specPath, JSON.stringify(validated), "application/json");
   await ctx.jobRef.update({
-    scriptStoragePath: scriptPath,
-    progressMessage: DEFAULT_INTENT.write_conversion_script,
+    specStoragePath: specPath,
+    progressMessage: DEFAULT_INTENT.write_conversion_spec,
     updatedAt: FieldValue.serverTimestamp(),
   });
   return {
-    content: JSON.stringify({ scriptStoragePath: scriptPath }),
+    content: JSON.stringify({ saved: true }),
     isError: false,
     conversionUpdated: false,
   };
 }
 
 async function executeOnSample(
-  args: Record<string, unknown>,
   ctx: ToolContext,
 ): Promise<{ content: string; isError: boolean; conversionUpdated: boolean }> {
-  const scriptPath =
-    typeof args.scriptStoragePath === "string"
-      ? args.scriptStoragePath
-      : (await ctx.jobRef.get()).data()?.scriptStoragePath;
-  if (!scriptPath || typeof scriptPath !== "string") {
+  const spec = await loadValidatedSpec(ctx);
+  if (!spec) {
     return {
-      content: "No script saved yet. Call write_conversion_script first.",
+      content: "No conversion spec saved yet. Call write_conversion_spec first.",
       isError: true,
       conversionUpdated: false,
     };
   }
-  const result = await invokeSandbox(ctx, scriptPath, ctx.sampleStoragePath);
-  const preview = limitSamplePreview(result.outputJson);
   const sampleJob = (await ctx.jobRef.get()).data() ?? {};
   const sampleFallback = parseFallbackWeightUnit(sampleJob.fallbackWeightUnit);
+  const result = await invokeConverter(ctx, spec, ctx.sampleStoragePath, sampleFallback);
+  const preview = limitSamplePreview(result.outputJson);
   validateNormalizedHistory(JSON.parse(result.outputJson), sampleFallback);
   await ctx.jobRef.update({
     progressMessage: `Sample looks good — ${result.rowCount} sets found`,
@@ -177,17 +215,19 @@ async function executeOnSample(
 }
 
 async function executeOnFull(
-  args: Record<string, unknown>,
   ctx: ToolContext,
 ): Promise<{ content: string; isError: boolean; conversionUpdated: boolean }> {
-  const jobSnap = await ctx.jobRef.get();
-  const jobData = jobSnap.data() ?? {};
-  const scriptPath =
-    typeof args.scriptStoragePath === "string" ? args.scriptStoragePath : jobData.scriptStoragePath;
-  if (!scriptPath || typeof scriptPath !== "string") {
-    return { content: "No script saved yet.", isError: true, conversionUpdated: false };
+  const spec = await loadValidatedSpec(ctx);
+  if (!spec) {
+    return {
+      content: "No conversion spec saved yet. Call write_conversion_spec first.",
+      isError: true,
+      conversionUpdated: false,
+    };
   }
 
+  const jobSnap = await ctx.jobRef.get();
+  const jobData = jobSnap.data() ?? {};
   const storage = resolveStorage(ctx);
   const inputPath = ctx.rawStoragePath;
   await ctx.jobRef.update({
@@ -195,8 +235,8 @@ async function executeOnFull(
     updatedAt: FieldValue.serverTimestamp(),
   });
 
-  const result = await invokeSandbox(ctx, scriptPath, inputPath);
   const fullFallback = parseFallbackWeightUnit(jobData.fallbackWeightUnit);
+  const result = await invokeConverter(ctx, spec, inputPath, fullFallback);
   const normalized = validateNormalizedHistory(JSON.parse(result.outputJson), fullFallback);
 
   // Stamp format on latestConversion so the client can enable preserveStableIds

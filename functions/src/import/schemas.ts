@@ -3,7 +3,7 @@ import {
   buildImportAgentSystemPrompt,
   EXECUTE_ON_FULL_DESCRIPTION,
   EXECUTE_ON_SAMPLE_DESCRIPTION,
-  WRITE_CONVERSION_SCRIPT_DESCRIPTION,
+  WRITE_CONVERSION_SPEC_DESCRIPTION,
 } from "./importDomainRules";
 
 export type ImportJobStatus =
@@ -36,7 +36,7 @@ export interface ImportJobDoc {
   rawStoragePath: string;
   sampleStoragePath: string;
   fullSliceStoragePath?: string;
-  scriptStoragePath?: string;
+  specStoragePath?: string;
   latestConversion?: LatestConversion;
   errorMessage?: string;
   lastToolError?: string;
@@ -178,8 +178,8 @@ export const TOOL_DEFINITIONS = [
   {
     type: "function" as const,
     function: {
-      name: "write_conversion_script",
-      description: WRITE_CONVERSION_SCRIPT_DESCRIPTION,
+      name: "write_conversion_spec",
+      description: WRITE_CONVERSION_SPEC_DESCRIPTION,
       parameters: {
         type: "object",
         properties: {
@@ -187,13 +187,13 @@ export const TOOL_DEFINITIONS = [
             type: "string",
             description: "Short user-facing description of what you are doing (max 120 chars)",
           },
-          script: {
-            type: "string",
+          spec: {
+            type: "object",
             description:
-              "Python source defining convert(raw_input: str) -> dict with sessions[] and sets[] obeying Stratum domain rules (reps>0, etc.)",
+              "Declarative JSON mapping spec (kind: 'tabular' or 'json') mapping columns/fields to Stratum normalized history.",
           },
         },
-        required: ["intent", "script"],
+        required: ["intent", "spec"],
       },
     },
   },
@@ -206,9 +206,8 @@ export const TOOL_DEFINITIONS = [
         type: "object",
         properties: {
           intent: { type: "string" },
-          scriptStoragePath: { type: "string" },
         },
-        required: ["intent", "scriptStoragePath"],
+        required: ["intent"],
       },
     },
   },
@@ -221,29 +220,28 @@ export const TOOL_DEFINITIONS = [
         type: "object",
         properties: {
           intent: { type: "string" },
-          scriptStoragePath: { type: "string" },
         },
-        required: ["intent", "scriptStoragePath"],
+        required: ["intent"],
       },
     },
   },
 ];
 
 export const DEFAULT_INTENT: Record<string, string> = {
-  write_conversion_script: "Building a converter for your file format",
+  write_conversion_spec: "Building a converter for your file format",
   execute_on_sample: "Running a quick test on a sample of your data",
   execute_on_full: "Converting your full training history",
 };
 
 export const PHASE_BY_TOOL: Record<string, ImportProgressPhase> = {
-  write_conversion_script: "creating_converter",
+  write_conversion_spec: "creating_converter",
   execute_on_sample: "validating_sample",
   execute_on_full: "converting_full",
 };
 
 const PROGRESS_MESSAGE_BY_PHASE: Partial<Record<ImportProgressPhase, string>> = {
   reading_data: "Reading your data…",
-  creating_converter: DEFAULT_INTENT.write_conversion_script,
+  creating_converter: DEFAULT_INTENT.write_conversion_spec,
   validating_sample: DEFAULT_INTENT.execute_on_sample,
   converting_full: DEFAULT_INTENT.execute_on_full,
 };

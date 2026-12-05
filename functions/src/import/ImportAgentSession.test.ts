@@ -13,31 +13,35 @@ import {
   type ChatMessage,
   type ImportAgentSessionDeps,
 } from "./ImportAgentSession";
-import { dispatchTool } from "./tools";
+import { canonicalSpecStoragePath, dispatchTool } from "./tools";
 import { FakeJobRef } from "./jobRef";
 import { FakeToolStorage } from "./toolStorage";
 import {
   baseJobData,
+  conversionSuccess,
   makeCompletion,
   makeToolCall,
-  SAMPLE_CONVERTER_SCRIPT,
-  sandboxSuccess,
-  VALID_NORMALIZED_JSON,
+  SAMPLE_MAPPING_SPEC,
 } from "./testFixtures";
 
 const UID = "user-1";
 const JOB_ID = "job-1";
+const SPEC_PATH = canonicalSpecStoragePath(UID, JOB_ID);
 
 function buildDeps(
   completionQueue: OpenAI.Chat.Completions.ChatCompletion[],
   options: {
     sampleText?: string;
-    sandboxResults?: Array<ReturnType<typeof sandboxSuccess> | Error>;
+    converterResults?: Array<ReturnType<typeof conversionSuccess> | Error>;
   } = {},
 ): { deps: ImportAgentSessionDeps; jobRef: FakeJobRef; storage: FakeToolStorage } {
   const jobRef = new FakeJobRef(baseJobData());
   const storage = new FakeToolStorage();
-  const sandboxQueue = [...(options.sandboxResults ?? [sandboxSuccess()])];
+  storage.files.set(
+    jobRef.data.sampleStoragePath as string,
+    Buffer.from(options.sampleText ?? "exercise_name,weight,reps\nSquat,100,8", "utf8"),
+  );
+  const converterQueue = [...(options.converterResults ?? [conversionSuccess()])];
 
   const deps: ImportAgentSessionDeps = {
     jobRef,
@@ -46,7 +50,7 @@ function buildDeps(
         sampleStoragePath: jobRef.data.sampleStoragePath as string,
         rawStoragePath: jobRef.data.rawStoragePath as string,
         fullSliceStoragePath: jobRef.data.fullSliceStoragePath as string | undefined,
-        scriptStoragePath: jobRef.data.scriptStoragePath as string | undefined,
+        specStoragePath: jobRef.data.specStoragePath as string | undefined,
         latestConversion: jobRef.data.latestConversion as { storagePath?: string } | undefined,
       };
     },
@@ -73,10 +77,10 @@ function buildDeps(
         rawStoragePath: job.rawStoragePath,
         fullSliceStoragePath: job.fullSliceStoragePath,
         storage,
-        runSandbox: async () => {
-          const next = sandboxQueue.shift();
+        runConverter: async () => {
+          const next = converterQueue.shift();
           if (!next) {
-            return sandboxSuccess();
+            return conversionSuccess();
           }
           if (next instanceof Error) {
             throw next;
@@ -114,29 +118,26 @@ describe("runImportAgentSessionWithDeps", () => {
   });
 
   it("runs write → sample → full and marks job ready", async () => {
-    const scriptPath = `imports/${UID}/${JOB_ID}/script/converter.py`;
     const completions = [
       makeCompletion([
-        makeToolCall("tc-1", "write_conversion_script", {
+        makeToolCall("tc-1", "write_conversion_spec", {
           intent: "Mapping CSV columns",
-          script: SAMPLE_CONVERTER_SCRIPT,
+          spec: SAMPLE_MAPPING_SPEC,
         }),
       ]),
       makeCompletion([
         makeToolCall("tc-2", "execute_on_sample", {
           intent: "Testing on sample rows",
-          scriptStoragePath: scriptPath,
         }),
       ]),
       makeCompletion([
         makeToolCall("tc-3", "execute_on_full", {
           intent: "Converting full export",
-          scriptStoragePath: scriptPath,
         }),
       ]),
     ];
     const { deps, jobRef, storage } = buildDeps(completions, {
-      sandboxResults: [sandboxSuccess(), sandboxSuccess({ rowCount: 1, sessionCount: 1 })],
+      converterResults: [conversionSuccess(), conversionSuccess({ rowCount: 1, sessionCount: 1 })],
     });
     const job = await deps.getJob();
     assert.ok(job);
@@ -156,48 +157,44 @@ describe("runImportAgentSessionWithDeps", () => {
     );
     assert.ok(jobRef.progressUpdates().some((p) => p.phase === "validating_sample"));
     assert.ok(jobRef.progressUpdates().some((p) => p.phase === "converting_full"));
-    assert.ok(storage.files.has(scriptPath));
+    assert.ok(storage.files.has(SPEC_PATH));
   });
 
-  it("retries after sample sandbox failure then succeeds on full execute", async () => {
-    const scriptPath = `imports/${UID}/${JOB_ID}/script/converter.py`;
+  it("retries after sample converter failure then succeeds on full execute", async () => {
     const completions = [
       makeCompletion([
-        makeToolCall("tc-1", "write_conversion_script", {
+        makeToolCall("tc-1", "write_conversion_spec", {
           intent: "Building converter",
-          script: SAMPLE_CONVERTER_SCRIPT,
+          spec: SAMPLE_MAPPING_SPEC,
         }),
       ]),
       makeCompletion([
         makeToolCall("tc-2", "execute_on_sample", {
           intent: "Quick test",
-          scriptStoragePath: scriptPath,
         }),
       ]),
       makeCompletion([
-        makeToolCall("tc-3", "write_conversion_script", {
+        makeToolCall("tc-3", "write_conversion_spec", {
           intent: "Fixing column mapping",
-          script: SAMPLE_CONVERTER_SCRIPT,
+          spec: SAMPLE_MAPPING_SPEC,
         }),
       ]),
       makeCompletion([
         makeToolCall("tc-4", "execute_on_sample", {
           intent: "Re-testing sample",
-          scriptStoragePath: scriptPath,
         }),
       ]),
       makeCompletion([
         makeToolCall("tc-5", "execute_on_full", {
           intent: "Full conversion",
-          scriptStoragePath: scriptPath,
         }),
       ]),
     ];
     const { deps, jobRef, storage } = buildDeps(completions, {
-      sandboxResults: [
+      converterResults: [
         new Error("KeyError: exercise"),
-        sandboxSuccess(),
-        sandboxSuccess(),
+        conversionSuccess(),
+        conversionSuccess(),
       ],
     });
     storage.files.set(
@@ -213,16 +210,13 @@ describe("runImportAgentSessionWithDeps", () => {
   });
 
   it("fails after blob gate exhausts nudges without conversion", async () => {
-    const scriptPath = `imports/${UID}/${JOB_ID}/script/converter.py`;
     const failingFull = [
       makeCompletion([
         makeToolCall("tc-1", "execute_on_full", {
           intent: "Trying full convert",
-          scriptStoragePath: scriptPath,
         }),
       ]),
     ];
-    // Queue enough identical failing turns to hit blob gate after each execute_on_full attempt
     const completions: OpenAI.Chat.Completions.ChatCompletion[] = [];
     for (let i = 0; i < MAX_BLOB_NUDGES + 2; i++) {
       completions.push(...failingFull);
@@ -230,11 +224,13 @@ describe("runImportAgentSessionWithDeps", () => {
 
     const jobRef = new FakeJobRef({
       ...baseJobData(),
-      scriptStoragePath: scriptPath,
+      specStoragePath: SPEC_PATH,
     });
     const storage = new FakeToolStorage();
-    const sandboxQueue: Array<ReturnType<typeof sandboxSuccess> | Error> = [
-      new Error("script not found"),
+    storage.files.set(SPEC_PATH, Buffer.from(JSON.stringify(SAMPLE_MAPPING_SPEC), "utf8"));
+    storage.files.set(jobRef.data.rawStoragePath as string, Buffer.from("a,b\n1,2", "utf8"));
+    const converterQueue: Array<ReturnType<typeof conversionSuccess> | Error> = [
+      new Error("spec invalid"),
     ];
     let completionIndex = 0;
 
@@ -243,7 +239,7 @@ describe("runImportAgentSessionWithDeps", () => {
       getJob: async () => ({
         sampleStoragePath: jobRef.data.sampleStoragePath as string,
         rawStoragePath: jobRef.data.rawStoragePath as string,
-        scriptStoragePath: scriptPath,
+        specStoragePath: SPEC_PATH,
       }),
       updateJob: (p) => jobRef.update(p),
       readJobConversionPath: async () =>
@@ -258,8 +254,8 @@ describe("runImportAgentSessionWithDeps", () => {
         sampleStoragePath: job.sampleStoragePath,
         rawStoragePath: job.rawStoragePath,
         storage,
-        runSandbox: async () => {
-          const next = sandboxQueue.shift() ?? new Error("script not found");
+        runConverter: async () => {
+          const next = converterQueue.shift() ?? new Error("spec invalid");
           if (next instanceof Error) {
             throw next;
           }
@@ -273,11 +269,11 @@ describe("runImportAgentSessionWithDeps", () => {
     assert.equal(result.status, "failed");
     assert.match(
       result.errorMessage ?? "",
-      /Conversion failed after 5 attempts\. Last error from execute_on_full: script not found/,
+      /Conversion failed after 5 attempts\. Last error from execute_on_full: spec invalid/,
     );
     assert.equal(jobRef.data.status, "failed");
     assert.equal(jobRef.data.progressPhase, "failed");
-    assert.equal(jobRef.data.lastToolError, "script not found");
+    assert.equal(jobRef.data.lastToolError, "spec invalid");
     assert.equal(jobRef.data.lastToolName, "execute_on_full");
   });
 
@@ -296,11 +292,10 @@ describe("runImportAgentSessionWithDeps", () => {
   });
 
   it("fails after maximum turns without conversion", async () => {
-    const scriptPath = `imports/${UID}/${JOB_ID}/script/converter.py`;
     const writeOnly = makeCompletion([
-      makeToolCall("tc-write", "write_conversion_script", {
+      makeToolCall("tc-write", "write_conversion_spec", {
         intent: "Still iterating",
-        script: SAMPLE_CONVERTER_SCRIPT,
+        spec: SAMPLE_MAPPING_SPEC,
       }),
     ]);
     const completions = Array.from({ length: MAX_TURNS }, () => writeOnly);
@@ -314,20 +309,19 @@ describe("runImportAgentSessionWithDeps", () => {
   });
 
   it("sets agent_running and reading_data at session start", async () => {
-    const scriptPath = `imports/${UID}/${JOB_ID}/script/converter.py`;
     const completions = [
       makeCompletion([
         makeToolCall("tc-full", "execute_on_full", {
           intent: "One-shot full",
-          scriptStoragePath: scriptPath,
         }),
       ]),
     ];
     const jobRef = new FakeJobRef({
       ...baseJobData(),
-      scriptStoragePath: scriptPath,
+      specStoragePath: SPEC_PATH,
     });
     const storage = new FakeToolStorage();
+    storage.files.set(SPEC_PATH, Buffer.from(JSON.stringify(SAMPLE_MAPPING_SPEC), "utf8"));
     storage.files.set(jobRef.data.rawStoragePath as string, Buffer.from("a,b\n1,2"));
 
     const deps: ImportAgentSessionDeps = {
@@ -335,7 +329,7 @@ describe("runImportAgentSessionWithDeps", () => {
       getJob: async () => ({
         sampleStoragePath: jobRef.data.sampleStoragePath as string,
         rawStoragePath: jobRef.data.rawStoragePath as string,
-        scriptStoragePath: scriptPath,
+        specStoragePath: SPEC_PATH,
       }),
       updateJob: (p) => jobRef.update(p),
       readJobConversionPath: async () =>
@@ -350,7 +344,7 @@ describe("runImportAgentSessionWithDeps", () => {
         sampleStoragePath: job.sampleStoragePath,
         rawStoragePath: job.rawStoragePath,
         storage,
-        runSandbox: async () => sandboxSuccess(),
+        runConverter: async () => conversionSuccess(),
       }),
     };
 
@@ -443,10 +437,10 @@ describe("blob gate messaging helpers", () => {
   it("buildBlobGateFailureMessage includes last tool context", () => {
     const message = buildBlobGateFailureMessage({
       toolName: "execute_on_sample",
-      errorSummary: "No script saved yet.",
+      errorSummary: "No conversion spec saved yet.",
     });
     assert.match(message, /execute_on_sample/);
-    assert.match(message, /No script saved yet/);
+    assert.match(message, /No conversion spec saved yet/);
   });
 
   it("buildBlobGateNudgeMessage guides the model when no prior tool error exists", () => {
