@@ -11,42 +11,8 @@ import {
   nextDailyMonthlyQuota,
   utcDayKey,
   utcMonthKey,
-  type QuotaFirestore,
 } from "./dailyMonthlyQuota";
-
-function createFakeQuotaDb(
-  initial: Record<string, Record<string, unknown>> = {},
-): { db: QuotaFirestore; docs: Map<string, Record<string, unknown>> } {
-  const docs = new Map<string, Record<string, unknown>>(
-    Object.entries(initial).map(([k, v]) => [k, { ...v }]),
-  );
-  const db = {
-    doc(path: string) {
-      return { path };
-    },
-    async runTransaction<T>(fn: (tx: unknown) => Promise<T>): Promise<T> {
-      const staged = new Map<string, Record<string, unknown>>();
-      const tx = {
-        async get(ref: { path: string }) {
-          const data = staged.get(ref.path) ?? docs.get(ref.path);
-          return {
-            exists: data !== undefined,
-            data: () => (data ? { ...data } : undefined),
-          };
-        },
-        set(ref: { path: string }, data: Record<string, unknown>) {
-          staged.set(ref.path, { ...data });
-        },
-      };
-      const res = await fn(tx);
-      for (const [k, v] of staged.entries()) {
-        docs.set(k, v);
-      }
-      return res;
-    },
-  } as unknown as QuotaFirestore;
-  return { db, docs };
-}
+import { createInMemoryQuotaFirestore } from "./inMemoryQuotaFirestore";
 
 describe("dailyMonthlyQuota", () => {
   const now = new Date("2026-08-14T20:00:00.000Z");
@@ -85,7 +51,7 @@ describe("dailyMonthlyQuota", () => {
   });
 
   it("admits up to daily cap then throws resource-exhausted", async () => {
-    const { db, docs } = createFakeQuotaDb();
+    const { db, docs } = createInMemoryQuotaFirestore();
     for (let i = 0; i < HISTORY_IMPORT_QUOTA.maxPerDay; i += 1) {
       await admitDailyMonthlyQuota("u1", HISTORY_IMPORT_QUOTA, { firestore: db, now });
     }
@@ -103,7 +69,7 @@ describe("dailyMonthlyQuota", () => {
   });
 
   it("enforces monthly cap even on a fresh UTC day", async () => {
-    const { db } = createFakeQuotaDb({
+    const { db } = createInMemoryQuotaFirestore({
       [dailyMonthlyQuotaPath("u1", HISTORY_IMPORT_QUOTA.collection)]: {
         monthKey,
         dayKey: "2026-08-13",
