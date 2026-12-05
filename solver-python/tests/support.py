@@ -134,7 +134,7 @@ def tiny_request(
     }
 
 
-def session_muscle_exposure(request_payload, response):
+def session_muscle_exposure(request_payload, response, decoded_request=None):
     """Per (position -> {muscle: (credit_float, dominant_class)}).
 
     Credits from set counts and scaled coefficients; dominant class from
@@ -144,7 +144,7 @@ def session_muscle_exposure(request_payload, response):
     """
     from solver.wire import decode_request
 
-    decoded = decode_request(request_payload)
+    decoded = decoded_request if decoded_request is not None else decode_request(request_payload)
     coeff = _Coefficients(decoded["context"])
     out = {}
     for i, plan in enumerate(response["plans"]):
@@ -206,19 +206,21 @@ def low_tier_small_isolation_days(exposure, days):
     return low_days
 
 
-def assert_no_back_to_back_low_tier_small_isolation(request_payload, response):
+def assert_no_back_to_back_low_tier_small_isolation(
+    request_payload, response, decoded_request=None
+):
     """STR-39 output property: no small muscle may carry isolation-dominant
     credit in [1.0, 3.0] on two calendar-adjacent training days."""
     from solver.wire import decode_request
 
-    decoded = decode_request(request_payload)
+    decoded = decoded_request if decoded_request is not None else decode_request(request_payload)
     ctx = decoded["context"]
     length, rests = D.materialize_cycle_space(
         ctx["trainingDaysPerWeek"], ctx["restSlotIndices"], ctx["cycleLength"]
     )
     cycle = length
     days = response["cycleSlotIndexByPosition"]
-    exposure = session_muscle_exposure(request_payload, response)
+    exposure = session_muscle_exposure(request_payload, response, decoded_request=decoded)
     low_days = low_tier_small_isolation_days(exposure, days)
     violations = []
     for muscle, ds in low_days.items():
