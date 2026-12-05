@@ -1,6 +1,10 @@
 import { FieldValue, getFirestore } from "firebase-admin/firestore";
 import { onCall, HttpsError } from "firebase-functions/v2/https";
 import { assertUserEntitled } from "../entitlement/assertEntitled";
+import {
+  HISTORY_IMPORT_QUOTA,
+  admitDailyMonthlyQuota,
+} from "../quota/dailyMonthlyQuota";
 import { isHistoricalImportJobStale } from "./importJobGuards";
 import {
   assertOwnedImportStoragePaths,
@@ -50,6 +54,8 @@ export const startImport = onCall({ enforceAppCheck: true }, async (request) => 
       "jobId must match the jobId segment in rawStoragePath and sampleStoragePath.",
     );
   }
+
+  await admitDailyMonthlyQuota(uid, HISTORY_IMPORT_QUOTA);
 
   const db = getFirestore();
   const activeQuery = await db
