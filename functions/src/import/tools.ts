@@ -19,7 +19,11 @@ import {
   validateNormalizedHistory,
 } from "./schemas";
 import { ImportValidationError, validationErrorToolPayload } from "./importValidation";
-import { isOwnedImportStoragePath } from "./startImport";
+import {
+  isOwnedImportStoragePath,
+  isValidImportJobId,
+  isValidPathSegment,
+} from "./importPaths";
 import { parseFallbackWeightUnit } from "./weightUnit";
 
 export interface ToolContext {
@@ -45,23 +49,12 @@ const IGNORED_PATH_ARG_KEYS = [
   "inputStoragePath",
 ] as const;
 
-function isValidPathSegment(segment: string): boolean {
-  return (
-    typeof segment === "string" &&
-    segment.length > 0 &&
-    !segment.includes("/") &&
-    !segment.includes("\\") &&
-    !segment.includes("..") &&
-    !segment.includes("\0")
-  );
-}
-
 /**
  * Canonical server-only Storage path for an import job's declarative mapping spec.
  * Clients have no read or write access to `/imports/{uid}/{jobId}/spec/`.
  */
 export function canonicalSpecStoragePath(uid: string, jobId: string): string {
-  if (!isValidPathSegment(uid) || !/^[A-Za-z0-9_-]+$/.test(jobId)) {
+  if (!isValidPathSegment(uid) || !isValidImportJobId(jobId)) {
     throw new Error("Invalid uid or jobId for spec storage path.");
   }
   return `imports/${uid}/${jobId}/spec/mapping.json`;
