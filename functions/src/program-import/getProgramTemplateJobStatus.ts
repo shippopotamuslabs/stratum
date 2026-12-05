@@ -6,7 +6,7 @@ import { onCall, HttpsError } from "firebase-functions/v2/https";
  * the `programImportJobs` collection and returns the template Storage path (no row/session counts —
  * a program template is a small structured document).
  */
-export const getProgramTemplateJobStatus = onCall(async (request) => {
+export const getProgramTemplateJobStatus = onCall({ enforceAppCheck: true }, async (request) => {
   if (!request.auth) {
     throw new HttpsError("unauthenticated", "Sign-in required.");
   }
