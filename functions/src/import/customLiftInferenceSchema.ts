@@ -1,5 +1,3 @@
-import type { InferenceExerciseInput } from "./inferenceInput";
-
 export const MOVEMENT_PATTERNS = [
   "SquatPattern",
   "HipHinge",
@@ -70,8 +68,16 @@ export type MuscleGroup = (typeof MUSCLE_GROUPS)[number];
 export type SeedLoadingKind = (typeof SEED_LOADING_KINDS)[number];
 export type EquipmentKind = (typeof EQUIPMENT_KINDS)[number];
 
-/** Alias of the canonical inference input type (see ./inferenceInput). */
-export type InferCustomLiftsExerciseInput = InferenceExerciseInput;
+/**
+ * The canonical exercise-input shape for LLM inference callables.
+ * `normalizeInferenceExerciseInputs` (./inferenceInput) returns this type and
+ * the import-equipment schema aliases its own input type to it, so the shape
+ * is defined exactly once.
+ */
+export interface InferCustomLiftsExerciseInput {
+  name: string;
+  loggedSetCount: number;
+}
 
 /** Closed seed loading method — maps 1:1 to a seed EquipmentId. */
 export interface SeedEquipmentLoading {

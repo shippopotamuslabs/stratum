@@ -1,13 +1,8 @@
 import { HttpsError } from "firebase-functions/v2/https";
+import type { InferCustomLiftsExerciseInput } from "./customLiftInferenceSchema";
 
-/**
- * Canonical exercise input for LLM inference callables, after normalization.
- * The per-callable schema modules alias their input types to this one.
- */
-export interface InferenceExerciseInput {
-  name: string;
-  loggedSetCount: number;
-}
+/** Normalized exercise input: the canonical schema type, reused as-is. */
+export type InferenceExerciseInput = InferCustomLiftsExerciseInput;
 
 /**
  * Validate and normalize an exercise batch for LLM inference callables.
