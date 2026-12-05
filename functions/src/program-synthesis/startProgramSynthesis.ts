@@ -55,7 +55,7 @@ class AdmissionError extends Error {
  * job create. Stale pending/running jobs are failed inside that transaction so a stuck
  * worker cannot permanently block retries.
  */
-export const startProgramSynthesis = onCall(async (request) => {
+export const startProgramSynthesis = onCall({ enforceAppCheck: true }, async (request) => {
   if (!request.auth) {
     throw new HttpsError("unauthenticated", "Sign-in required.");
   }

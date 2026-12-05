@@ -19,7 +19,7 @@ import { isProgramTemplateJobStale } from "./programTemplateJobGuards";
  * so a cancelled, timed-out, or abandoned attempt cannot block retries with "already in progress"
  * for up to the stale-job window.
  */
-export const startProgramTemplateImport = onCall(async (request) => {
+export const startProgramTemplateImport = onCall({ enforceAppCheck: true }, async (request) => {
   if (!request.auth) {
     throw new HttpsError("unauthenticated", "Sign-in required.");
   }

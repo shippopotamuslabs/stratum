@@ -3,7 +3,7 @@ import { onCall, HttpsError } from "firebase-functions/v2/https";
 import { sanitizeClientProgressMessage } from "./schemas";
 import type { ImportProgressPhase } from "./schemas";
 
-export const getImportJobStatus = onCall(async (request) => {
+export const getImportJobStatus = onCall({ enforceAppCheck: true }, async (request) => {
   if (!request.auth) {
     throw new HttpsError("unauthenticated", "Sign-in required.");
   }

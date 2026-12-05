@@ -218,7 +218,7 @@ export async function syncPlayEntitlementWithDeps(
   });
 }
 
-export const syncPlayEntitlement = onCall(async (request) => {
+export const syncPlayEntitlement = onCall({ enforceAppCheck: true }, async (request) => {
   if (!request.auth) {
     throw new HttpsError("unauthenticated", "Sign-in required.");
   }

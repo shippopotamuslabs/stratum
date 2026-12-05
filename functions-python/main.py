@@ -8,7 +8,7 @@ from firebase_functions import https_fn
 initialize_app()
 
 
-@https_fn.on_call(timeout_sec=120, memory=1024)
+@https_fn.on_call(enforce_app_check=True, timeout_sec=120, memory=1024)
 def embed_exercise_names(req: https_fn.CallableRequest) -> dict:
     if req.auth is None:
         raise https_fn.HttpsError(

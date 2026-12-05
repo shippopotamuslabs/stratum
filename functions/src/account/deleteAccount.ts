@@ -110,6 +110,7 @@ export async function deleteUserCloudAccount(
 
 export const deleteAccount = onCall(
   {
+    enforceAppCheck: true,
     timeoutSeconds: 120,
     memory: "512MiB",
   },
