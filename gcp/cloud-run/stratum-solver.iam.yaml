@@ -1,0 +1,7 @@
+bindings:
+  - members:
+      - serviceAccount:531671963823-compute@developer.gserviceaccount.com
+      - serviceAccount:service-531671963823@gcf-admin-robot.iam.gserviceaccount.com
+      - serviceAccount:stratum-a1a5b@appspot.gserviceaccount.com
+    role: roles/run.invoker
+version: 1

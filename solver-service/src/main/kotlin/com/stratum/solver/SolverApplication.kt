@@ -23,10 +23,14 @@ import java.util.concurrent.atomic.AtomicInteger
 fun main() {
     val port = System.getenv("PORT")?.toIntOrNull() ?: DEFAULT_PORT
     initializeFirebase()
+    val authenticator = GoogleOidcAuthenticator.fromEnvironment()
+    if (authenticator.expectedAudiences.isEmpty()) {
+        appLog.error("SOLVER_AUTH_AUDIENCE unset; /process will reject all requests")
+    }
 
     val server = HttpServer.create(InetSocketAddress(port), /* backlog */ 0)
     server.createContext("/health", HealthHandler())
-    server.createContext("/process", ProcessHandler())
+    server.createContext("/process", ProcessHandler(authenticator = authenticator))
     // Cloud Run is configured concurrency=1; keep a small pool for health during long solves.
     server.executor = Executors.newFixedThreadPool(
         HTTP_POOL_SIZE,
