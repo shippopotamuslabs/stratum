@@ -100,12 +100,12 @@ export function mapSubscriptionPurchaseV2(
   const rec = json as Record<string, unknown>;
   const lines = lineItemSnapshot(rec.lineItems);
   const state = rec.subscriptionState;
-  let active = false;
-  if (state === SUBSCRIPTION_STATE_ACTIVE || state === SUBSCRIPTION_STATE_IN_GRACE_PERIOD) {
-    active = true;
-  } else if (state === SUBSCRIPTION_STATE_CANCELED) {
-    active = lines.expiryTimeMillis != null && lines.expiryTimeMillis > nowMs;
-  }
+  const hasFutureExpiry = lines.expiryTimeMillis != null && lines.expiryTimeMillis > nowMs;
+  const isEntitledState =
+    state === SUBSCRIPTION_STATE_ACTIVE ||
+    state === SUBSCRIPTION_STATE_IN_GRACE_PERIOD ||
+    state === SUBSCRIPTION_STATE_CANCELED;
+  const active = isEntitledState && hasFutureExpiry;
   const out: PlaySubscriptionSnapshot = { active };
   if (lines.productId) {
     out.productId = lines.productId;

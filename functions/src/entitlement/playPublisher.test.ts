@@ -47,13 +47,43 @@ describe("mapSubscriptionPurchaseV2", () => {
     });
   });
 
-  it("maps IN_GRACE_PERIOD as active even with past expiry", () => {
+  it("maps ACTIVE with missing or past expiry as inactive", () => {
+    assert.deepEqual(mapSubscriptionPurchaseV2(purchaseV2("SUBSCRIPTION_STATE_ACTIVE", PAST), NOW), {
+      active: false,
+      productId: "stratum_membership",
+      expiryTimeMillis: PAST_MS,
+    });
+    assert.deepEqual(mapSubscriptionPurchaseV2(purchaseV2("SUBSCRIPTION_STATE_ACTIVE", undefined), NOW), {
+      active: false,
+      productId: "stratum_membership",
+    });
+  });
+
+  it("maps IN_GRACE_PERIOD with future expiry as active", () => {
     assert.deepEqual(
-      mapSubscriptionPurchaseV2(purchaseV2("SUBSCRIPTION_STATE_IN_GRACE_PERIOD", PAST), NOW),
+      mapSubscriptionPurchaseV2(purchaseV2("SUBSCRIPTION_STATE_IN_GRACE_PERIOD", FUTURE), NOW),
       {
         active: true,
         productId: "stratum_membership",
+        expiryTimeMillis: FUTURE_MS,
+      },
+    );
+  });
+
+  it("maps IN_GRACE_PERIOD with past or missing expiry as inactive and preserves expiry", () => {
+    assert.deepEqual(
+      mapSubscriptionPurchaseV2(purchaseV2("SUBSCRIPTION_STATE_IN_GRACE_PERIOD", PAST), NOW),
+      {
+        active: false,
+        productId: "stratum_membership",
         expiryTimeMillis: PAST_MS,
+      },
+    );
+    assert.deepEqual(
+      mapSubscriptionPurchaseV2(purchaseV2("SUBSCRIPTION_STATE_IN_GRACE_PERIOD", undefined), NOW),
+      {
+        active: false,
+        productId: "stratum_membership",
       },
     );
   });

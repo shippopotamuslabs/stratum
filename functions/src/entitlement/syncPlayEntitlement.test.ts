@@ -7,6 +7,7 @@ import {
   parsePurchaseToken,
   playEntitlementWriteData,
 } from "./syncPlayEntitlement";
+import { isEntitledFromDocs } from "./assertEntitled";
 
 const NOW = Date.parse("2026-08-14T20:00:00.000Z");
 const FUTURE = Date.parse("2026-12-01T00:00:00.000Z");
@@ -57,31 +58,49 @@ describe("hashPurchaseToken", () => {
 });
 
 describe("playEntitlementWriteData", () => {
-  it("omits past expiry when still active (grace) so membership has no expiry gate", () => {
-    assert.deepEqual(
-      playEntitlementWriteData(
-        { active: true, productId: "stratum_membership", expiryTimeMillis: PAST },
-        "abc",
-        NOW,
-      ),
-      { active: true, purchaseTokenHash: "abc", productId: "stratum_membership" },
+  it("preserves past expiry and writes inactive when snapshot expiry is in the past", () => {
+    const doc = playEntitlementWriteData(
+      { active: true, productId: "stratum_membership", expiryTimeMillis: PAST },
+      "abc",
+      NOW,
     );
+    assert.deepEqual(doc, {
+      active: false,
+      purchaseTokenHash: "abc",
+      productId: "stratum_membership",
+      expiryTimeMillis: PAST,
+    });
+    assert.equal(isEntitledFromDocs({ play: doc }, NOW), false);
   });
 
-  it("keeps future expiry on an active sub", () => {
-    assert.deepEqual(
-      playEntitlementWriteData(
-        { active: true, productId: "stratum_membership", expiryTimeMillis: FUTURE },
-        "abc",
-        NOW,
-      ),
-      {
-        active: true,
-        purchaseTokenHash: "abc",
-        productId: "stratum_membership",
-        expiryTimeMillis: FUTURE,
-      },
+  it("writes inactive when snapshot omits expiry (never writes perpetual play doc)", () => {
+    const doc = playEntitlementWriteData(
+      { active: true, productId: "stratum_membership" },
+      "abc",
+      NOW,
     );
+    assert.deepEqual(doc, {
+      active: false,
+      purchaseTokenHash: "abc",
+      productId: "stratum_membership",
+    });
+    assert.equal(isEntitledFromDocs({ play: doc }, NOW), false);
+  });
+
+  it("keeps future expiry on an active sub and expires at the boundary", () => {
+    const doc = playEntitlementWriteData(
+      { active: true, productId: "stratum_membership", expiryTimeMillis: FUTURE },
+      "abc",
+      NOW,
+    );
+    assert.deepEqual(doc, {
+      active: true,
+      purchaseTokenHash: "abc",
+      productId: "stratum_membership",
+      expiryTimeMillis: FUTURE,
+    });
+    assert.equal(isEntitledFromDocs({ play: doc }, NOW), true);
+    assert.equal(isEntitledFromDocs({ play: doc }, FUTURE), false);
   });
 
   it("writes inactive play docs (restore with no subscription)", () => {

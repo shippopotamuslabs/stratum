@@ -3,7 +3,7 @@
  *
  * Entitled if:
  * - `users/{uid}/entitlement/override` has `{ freeAccess: true }` (Admin / complimentary VIP), or
- * - `users/{uid}/entitlement/play` has `{ active: true }` and no expiry, or expiryTimeMillis > now.
+ * - `users/{uid}/entitlement/play` has `{ active: true }` and finite `expiryTimeMillis > now`.
  *
  * Clients cannot write these docs (Firestore rules write:false). Play purchases are verified
  * via Android Publisher API then written by `syncPlayEntitlement`.
@@ -64,9 +64,6 @@ export function isEntitledFromDocs(docs: EntitlementDocs, nowMs: number): boolea
   const play = docs.play;
   if (!play || play.active !== true) {
     return false;
-  }
-  if (!Object.prototype.hasOwnProperty.call(play, "expiryTimeMillis") || play.expiryTimeMillis == null) {
-    return true;
   }
   return isFiniteNumber(play.expiryTimeMillis) && play.expiryTimeMillis > nowMs;
 }

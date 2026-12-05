@@ -47,8 +47,22 @@ describe("isEntitledFromDocs", () => {
     assert.equal(isEntitledFromDocs({ override: { freeAccess: true } }, NOW), true);
   });
 
-  it("active play without expiry is entitled", () => {
-    assert.equal(isEntitledFromDocs({ play: { active: true } }, NOW), true);
+  it("active play without expiry is not entitled (fails closed)", () => {
+    assert.equal(isEntitledFromDocs({ play: { active: true } }, NOW), false);
+    assert.equal(isEntitledFromDocs({ play: { active: true, expiryTimeMillis: null } }, NOW), false);
+    assert.equal(isEntitledFromDocs({ play: { active: true, expiryTimeMillis: Number.NaN } }, NOW), false);
+    assert.equal(
+      isEntitledFromDocs({ play: { active: true, expiryTimeMillis: Number.POSITIVE_INFINITY } }, NOW),
+      false,
+    );
+    assert.equal(isEntitledFromDocs({ play: { active: true, expiryTimeMillis: "2026-12-01" } }, NOW), false);
+  });
+
+  it("active play with expiry equal to now is not entitled", () => {
+    assert.equal(
+      isEntitledFromDocs({ play: { active: true, expiryTimeMillis: NOW } }, NOW),
+      false,
+    );
   });
 
   it("active play with future expiry is entitled", () => {
@@ -84,11 +98,11 @@ describe("isUserEntitled", () => {
     assert.equal(await isUserEntitled(UID, NOW), true);
   });
 
-  it("active play without expiry entitles", async () => {
+  it("active play without expiry does not entitle", async () => {
     installDocs({
       [entitlementDocPath(UID, "play")]: { active: true, productId: "stratum_membership" },
     });
-    assert.equal(await isUserEntitled(UID, NOW), true);
+    assert.equal(await isUserEntitled(UID, NOW), false);
   });
 
   it("active play with future expiry entitles", async () => {
