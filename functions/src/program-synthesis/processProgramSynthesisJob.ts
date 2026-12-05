@@ -19,12 +19,6 @@ export const SOLVER_SERVICE_URL_ENV = "SOLVER_SERVICE_URL";
 /** STR-28 structured logger: JSON lines with severity + uid/jobId correlation. */
 const log = createLogger({ service: "processProgramSynthesisJob" });
 
-/**
- * When `"true"`, allow unauthenticated fetch to the solver after OIDC failure.
- * Production must leave this unset/false — Cloud Run is private.
- */
-export const ALLOW_UNAUTH_SOLVER_DISPATCH_ENV = "ALLOW_UNAUTH_SOLVER_DISPATCH";
-
 export type SolverDispatchBody = {
   uid: string;
   jobId: string;
@@ -44,12 +38,6 @@ export function resolveSolverServiceUrl(
   return trimmed.length > 0 ? trimmed : null;
 }
 
-export function allowUnauthSolverDispatch(
-  env: NodeJS.ProcessEnv = process.env,
-): boolean {
-  return env[ALLOW_UNAUTH_SOLVER_DISPATCH_ENV]?.trim().toLowerCase() === "true";
-}
-
 /**
  * Build the Cloud Run process endpoint from a base service URL.
  */
@@ -65,26 +53,34 @@ export type SolverDispatchResult = {
 
 /**
  * POST `{uid, jobId}` to the JVM solver with an OIDC ID token (audience = service base URL).
- * Inject [requestImpl] in tests to avoid real GoogleAuth / network.
+ * Inject [requestImpl] or [idTokenClientFactory] in tests to avoid real GoogleAuth / network.
  *
- * Production fails closed on OIDC errors unless [ALLOW_UNAUTH_SOLVER_DISPATCH_ENV] is `"true"`.
+ * Always fails closed on OIDC errors (no unauthenticated fallback).
  */
 export async function dispatchSynthesisJobToSolver(opts: {
   baseUrl: string;
   body: SolverDispatchBody;
   requestImpl?: (url: string, body: SolverDispatchBody) => Promise<SolverDispatchResult>;
-  env?: NodeJS.ProcessEnv;
+  idTokenClientFactory?: (audience: string) => Promise<{
+    request<T>(config: {
+      url: string;
+      method: "POST";
+      data: SolverDispatchBody;
+      headers: Record<string, string>;
+      responseType: "text";
+      validateStatus: () => boolean;
+    }): Promise<{ status?: number; data: T }>;
+  }>;
 }): Promise<SolverDispatchResult> {
   const url = solverProcessUrl(opts.baseUrl);
   if (opts.requestImpl) {
     return opts.requestImpl(url, opts.body);
   }
 
-  const env = opts.env ?? process.env;
   try {
-    const auth = new GoogleAuth();
-    // Audience must be the Cloud Run service URL (base), not the /process path.
-    const client = await auth.getIdTokenClient(opts.baseUrl);
+    const client = opts.idTokenClientFactory
+      ? await opts.idTokenClientFactory(opts.baseUrl)
+      : await new GoogleAuth().getIdTokenClient(opts.baseUrl);
     const res = await client.request<unknown>({
       url,
       method: "POST",
@@ -103,30 +99,16 @@ export async function dispatchSynthesisJobToSolver(opts: {
     return { ok: status >= 200 && status < 300, status, bodyText };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
-    if (!allowUnauthSolverDispatch(env)) {
-      log.error("Cloud Run ID-token request failed; unauth fallback disabled", {
-        uid: opts.body.uid,
-        jobId: opts.body.jobId,
-        detail: message,
-      });
-      return {
-        ok: false,
-        status: 0,
-        bodyText: `OIDC failed: ${message}`,
-      };
-    }
-    log.warn("Cloud Run ID-token request failed; retrying without auth", {
+    log.error("Cloud Run ID-token request failed", {
       uid: opts.body.uid,
       jobId: opts.body.jobId,
       detail: message,
     });
-    const res = await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(opts.body),
-    });
-    const bodyText = await res.text().catch(() => "");
-    return { ok: res.ok, status: res.status, bodyText };
+    return {
+      ok: false,
+      status: 0,
+      bodyText: `OIDC failed: ${message}`,
+    };
   }
 }
 

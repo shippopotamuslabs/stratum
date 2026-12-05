@@ -14,11 +14,10 @@ import {
   isValidSynthesisRequestStoragePath,
 } from "./startProgramSynthesis";
 import {
+  dispatchSynthesisJobToSolver,
   resolveSolverServiceUrl,
   solverProcessUrl,
-  allowUnauthSolverDispatch,
   SOLVER_SERVICE_URL_ENV,
-  ALLOW_UNAUTH_SOLVER_DISPATCH_ENV,
 } from "./processProgramSynthesisJob";
 import {
   SYNTHESIS_STALE_JOB_MS,
@@ -129,11 +128,28 @@ describe("solver URL helpers", () => {
     assert.equal(solverProcessUrl("https://x.run.app"), "https://x.run.app/process");
   });
 
-  it("allowUnauthSolverDispatch defaults false", () => {
-    assert.equal(allowUnauthSolverDispatch({}), false);
-    assert.equal(
-      allowUnauthSolverDispatch({ [ALLOW_UNAUTH_SOLVER_DISPATCH_ENV]: "true" }),
-      true,
-    );
+  it("dispatchSynthesisJobToSolver fails closed on OIDC error without unauthenticated retry", async () => {
+    const originalFetch = globalThis.fetch;
+    let fetchCalled = false;
+    globalThis.fetch = (async () => {
+      fetchCalled = true;
+      throw new Error("should not fetch without OIDC");
+    }) as typeof fetch;
+
+    try {
+      const res = await dispatchSynthesisJobToSolver({
+        baseUrl: "https://stratum-solver.run.app",
+        body: { uid: "u1", jobId: "j1" },
+        idTokenClientFactory: async () => {
+          throw new Error("metadata unavailable");
+        },
+      });
+      assert.equal(res.ok, false);
+      assert.equal(res.status, 0);
+      assert.match(res.bodyText, /OIDC failed: metadata unavailable/);
+      assert.equal(fetchCalled, false);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
   });
 });

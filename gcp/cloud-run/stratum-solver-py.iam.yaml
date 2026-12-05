@@ -1,0 +1,5 @@
+bindings:
+  - members:
+      - serviceAccount:531671963823-compute@developer.gserviceaccount.com
+    role: roles/run.invoker
+version: 1
