@@ -2,7 +2,7 @@
  * Callable: verify a Play purchase token and Admin-write `users/{uid}/entitlement/play`.
  *
  * Does not store the raw purchase token — only a SHA-256 fingerprint.
- * RTDN is future; this callable is the restore / post-purchase sync path.
+ * RTDN is wired via `handlePlayRtdn`; this callable is the restore / post-purchase sync path.
  */
 import { createHash } from "node:crypto";
 import { FieldValue, getFirestore } from "firebase-admin/firestore";
@@ -102,6 +102,29 @@ export function playEntitlementWriteData(
   return data;
 }
 
+/**
+ * Fields written to the `playPurchaseTokens/{tokenHash}` binding doc. Shared by the
+ * client sync path and the RTDN path so both writers produce the same doc shape.
+ */
+export function playBindingWriteData(
+  uid: string,
+  fields: { active: boolean; productId?: string; expiryTimeMillis?: number },
+  updatedAt: unknown,
+): Record<string, unknown> {
+  const bindingDoc: Record<string, unknown> = {
+    uid,
+    active: fields.active,
+    updatedAt,
+  };
+  if (fields.productId) {
+    bindingDoc.productId = fields.productId;
+  }
+  if (fields.expiryTimeMillis != null) {
+    bindingDoc.expiryTimeMillis = fields.expiryTimeMillis;
+  }
+  return bindingDoc;
+}
+
 export type SyncPlayDocRef = {
   readonly path: string;
 };
@@ -180,18 +203,7 @@ export async function syncPlayEntitlementWithDeps(
     // Only claim or update token bindings for verified active tokens or an existing binding
     // owned by this user; do not let unknown/404 tokens squat in playPurchaseTokens.
     if (fields.active || tokenSnap.exists) {
-      const bindingDoc: Record<string, unknown> = {
-        uid,
-        active: fields.active,
-        updatedAt,
-      };
-      if (fields.productId) {
-        bindingDoc.productId = fields.productId;
-      }
-      if (fields.expiryTimeMillis != null) {
-        bindingDoc.expiryTimeMillis = fields.expiryTimeMillis;
-      }
-      tx.set(tokenRef, bindingDoc);
+      tx.set(tokenRef, playBindingWriteData(uid, fields, updatedAt));
     }
 
     return {
