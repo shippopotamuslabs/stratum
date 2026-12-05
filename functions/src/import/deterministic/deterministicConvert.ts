@@ -2,7 +2,7 @@ import { Timestamp, FieldValue } from "firebase-admin/firestore";
 import { validateNormalizedHistory } from "../schemas";
 import { parseFallbackWeightUnit } from "../weightUnit";
 import { detectAndParse } from "./formatDetector";
-import { isOwnedImportStoragePath } from "../startImport";
+import { isOwnedImportStoragePath } from "../importPaths";
 import type { DeterministicResult } from "./types";
 
 /**

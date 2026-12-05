@@ -16,7 +16,7 @@ import {
 } from "./importDomainRules";
 import { parseFallbackWeightUnit } from "./weightUnit";
 import { renderSampleForAgent } from "./mappingConverter";
-import { isOwnedImportStoragePath } from "./startImport";
+import { isOwnedImportStoragePath } from "./importPaths";
 
 export const MAX_TURNS = 15;
 export const MAX_BLOB_NUDGES = 5;
