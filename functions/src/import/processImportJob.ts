@@ -1,4 +1,5 @@
 import { FieldValue, getFirestore } from "firebase-admin/firestore";
+import type { DocumentReference } from "firebase-admin/firestore";
 import { onDocumentWritten } from "firebase-functions/v2/firestore";
 import { runImportAgentSession } from "./ImportAgentSession";
 import { createAdminToolStorage } from "./toolStorage";
@@ -7,6 +8,20 @@ import { assessHistoryImportFeasibility } from "./feasibility/assessHistoryImpor
 import { updateJobIfPresent } from "./safeJobUpdate";
 import { MAX_HISTORY_RAW_BYTES, StorageObjectTooLargeError } from "./importLimits";
 import { isOwnedImportStoragePath } from "./importPaths";
+
+/** Mark the job rejected because an upload exceeded its size cap. */
+async function rejectTooLarge(
+  jobRef: DocumentReference,
+  err: StorageObjectTooLargeError,
+): Promise<void> {
+  await updateJobIfPresent(jobRef, {
+    status: "rejected",
+    progressPhase: "failed",
+    progressMessage: "File too large",
+    errorMessage: err.message,
+    updatedAt: FieldValue.serverTimestamp(),
+  });
+}
 
 /**
  * Trigger for historical training-log import jobs.
@@ -95,13 +110,7 @@ export const processImportJob = onDocumentWritten(
       }
     } catch (err) {
       if (err instanceof StorageObjectTooLargeError) {
-        await updateJobIfPresent(jobRef, {
-          status: "rejected",
-          progressPhase: "failed",
-          progressMessage: "File too large",
-          errorMessage: err.message,
-          updatedAt: FieldValue.serverTimestamp(),
-        });
+        await rejectTooLarge(jobRef, err);
         return;
       }
       // Infrastructure failure (Storage/Firestore) is non-fatal here — the
@@ -132,13 +141,7 @@ export const processImportJob = onDocumentWritten(
       }
     } catch (err) {
       if (err instanceof StorageObjectTooLargeError) {
-        await updateJobIfPresent(jobRef, {
-          status: "rejected",
-          progressPhase: "failed",
-          progressMessage: "File too large",
-          errorMessage: err.message,
-          updatedAt: FieldValue.serverTimestamp(),
-        });
+        await rejectTooLarge(jobRef, err);
         return;
       }
       // Download/read failures fall through to the agent path, which will fail with its own handling.

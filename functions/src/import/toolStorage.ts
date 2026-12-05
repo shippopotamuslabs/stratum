@@ -1,6 +1,6 @@
 import type { Bucket } from "@google-cloud/storage";
 import { getStorage } from "firebase-admin/storage";
-import { StorageObjectTooLargeError, assertStorageBytesWithinLimit } from "./importLimits";
+import { assertStorageBytesWithinLimit } from "./importLimits";
 
 export interface ToolStorage {
   save(path: string, content: string | Buffer, contentType?: string): Promise<void>;
@@ -18,10 +18,7 @@ export function createAdminToolStorage(): ToolStorage {
       const file = bucket.file(path);
       if (maxBytes !== undefined) {
         const [meta] = await file.getMetadata();
-        const metaSize = Number(meta.size ?? 0);
-        if (!Number.isFinite(metaSize) || metaSize > maxBytes) {
-          throw new StorageObjectTooLargeError(path, metaSize, maxBytes);
-        }
+        assertStorageBytesWithinLimit(path, Number(meta.size ?? 0), maxBytes);
       }
       const [bytes] = await file.download();
       if (maxBytes !== undefined) {
