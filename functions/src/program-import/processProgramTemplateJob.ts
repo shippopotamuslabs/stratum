@@ -4,6 +4,7 @@ import { createAdminToolStorage } from "../import/toolStorage";
 import { updateJobIfPresent } from "../import/safeJobUpdate";
 import { deterministicProgramConvert } from "./deterministic/deterministicProgramConvert";
 import { customLlmProgramConvert } from "./customLlmProgramConvert";
+import { isOwnedProgramImportStoragePath } from "./programImportPath";
 import { ProgramTemplateTooLargeError } from "./programTemplateLimits";
 
 /**
@@ -59,8 +60,22 @@ export const processProgramTemplateJob = onDocumentWritten(
     }
 
     // Account deletion may have cascade-removed the job after claim.
-    if (!(await jobRef.get()).exists) {
+    const claimedSnap = await jobRef.get();
+    if (!claimedSnap.exists) {
       console.info(`program import job ${uid}/${jobId} gone after claim; aborting`);
+      return;
+    }
+
+    // Defense in depth: re-validate rawStoragePath from the job doc before any Admin SDK download.
+    if (!isOwnedProgramImportStoragePath(uid, jobId, claimedSnap.data()?.rawStoragePath)) {
+      console.warn(`program import job ${uid}/${jobId} rejected invalid rawStoragePath`);
+      await updateJobIfPresent(jobRef, {
+        status: "failed",
+        progressPhase: "failed",
+        progressMessage: "Import failed",
+        errorMessage: "Invalid upload storage path.",
+        updatedAt: FieldValue.serverTimestamp(),
+      });
       return;
     }
 
