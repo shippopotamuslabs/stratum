@@ -556,6 +556,56 @@ describe("dispatchTool", () => {
     assert.equal(result.isError, true);
     assert.match(result.content, /Unknown tool/);
   });
+
+  it("canonicalSpecStoragePath rejects path separators and traversal in uid or jobId", () => {
+    assert.throws(() => canonicalSpecStoragePath("u1/other", "job-1"), /Invalid uid or jobId/);
+    assert.throws(() => canonicalSpecStoragePath("..", "job-1"), /Invalid uid or jobId/);
+    assert.throws(() => canonicalSpecStoragePath("u1", "job/1"), /Invalid uid or jobId/);
+    assert.throws(() => canonicalSpecStoragePath("u1", ".."), /Invalid uid or jobId/);
+  });
+
+  it("execute_on_sample and execute_on_full refuse unowned input storage paths before download", async () => {
+    const jobRef = new FakeJobRef({});
+    const storage = new FakeToolStorage();
+    seedSpecAndInputs(storage);
+    storage.files.set("imports/victim/job-evil/raw/secret.csv", Buffer.from("secret", "utf8"));
+    storage.files.set("imports/victim/job-evil/sample/secret.csv", Buffer.from("secret", "utf8"));
+
+    let downloaded = false;
+    const spyStorage = {
+      files: storage.files,
+      async download(path: string): Promise<Buffer> {
+        if (path.includes("victim")) {
+          downloaded = true;
+        }
+        return storage.download(path);
+      },
+      save: storage.save.bind(storage),
+      bucket: storage.bucket.bind(storage),
+    };
+
+    const sampleRes = await dispatchTool(
+      "execute_on_sample",
+      { intent: "Test" },
+      toolCtx(jobRef, spyStorage, {
+        sampleStoragePath: "imports/victim/job-evil/sample/secret.csv",
+      }),
+    );
+    assert.equal(sampleRes.isError, true);
+    assert.match(sampleRes.content, /Invalid sample storage path/);
+    assert.equal(downloaded, false);
+
+    const fullRes = await dispatchTool(
+      "execute_on_full",
+      { intent: "Test" },
+      toolCtx(jobRef, spyStorage, {
+        rawStoragePath: "imports/victim/job-evil/raw/secret.csv",
+      }),
+    );
+    assert.equal(fullRes.isError, true);
+    assert.match(fullRes.content, /Invalid raw storage path/);
+    assert.equal(downloaded, false);
+  });
 });
 
 describe("validateNormalizedHistory", () => {

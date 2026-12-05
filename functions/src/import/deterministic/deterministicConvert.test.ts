@@ -78,4 +78,24 @@ describe("deterministicConvert", () => {
     assert.equal(result, null);
     assert.equal(jobRef.data.status, undefined);
   });
+
+  it("refuses to download unowned rawStoragePath", async () => {
+    let downloaded = false;
+    const storage = new FakeToolStorage();
+    const spyStorage = {
+      async download(path: string): Promise<Buffer> {
+        downloaded = true;
+        return storage.download(path);
+      },
+      save: storage.save.bind(storage),
+    };
+    const jobRef = new FakeJobRef({
+      rawStoragePath: "imports/victim/other-job/raw/export.csv",
+    });
+
+    const result = await deterministicConvert({ uid: UID, jobId: JOB_ID, jobRef, storage: spyStorage });
+
+    assert.equal(result, null);
+    assert.equal(downloaded, false);
+  });
 });
