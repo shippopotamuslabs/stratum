@@ -2,7 +2,7 @@
  * Callable: verify a Play purchase token and Admin-write `users/{uid}/entitlement/play`.
  *
  * Does not store the raw purchase token — only a SHA-256 fingerprint.
- * RTDN is future; this callable is the restore / post-purchase sync path.
+ * RTDN is wired via `handlePlayRtdn`; this callable is the restore / post-purchase sync path.
  */
 import { createHash } from "node:crypto";
 import { FieldValue, getFirestore } from "firebase-admin/firestore";
