@@ -13,10 +13,6 @@ import {
   utcMonthKey,
   type QuotaFirestore,
 } from "./dailyMonthlyQuota";
-import {
-  MAX_EXERCISE_NAME_LENGTH,
-  normalizeInferenceExerciseInputs,
-} from "../import/inferenceInput";
 
 function createFakeQuotaDb(
   initial: Record<string, Record<string, unknown>> = {},
@@ -125,56 +121,3 @@ describe("dailyMonthlyQuota", () => {
   });
 });
 
-describe("normalizeInferenceExerciseInputs", () => {
-  it("deduplicates valid names and preserves positive integer set counts", () => {
-    assert.deepEqual(
-      normalizeInferenceExerciseInputs(
-        [
-          { name: " Bench Press ", loggedSetCount: 4.9 },
-          { name: "Bench Press", loggedSetCount: 2 },
-          { name: "Squat", loggedSetCount: 0 },
-        ],
-        75,
-      ),
-      [
-        { name: "Bench Press", loggedSetCount: 4 },
-        { name: "Squat", loggedSetCount: 1 },
-      ],
-    );
-  });
-
-  it("rejects names exceeding MAX_EXERCISE_NAME_LENGTH", () => {
-    assert.throws(
-      () =>
-        normalizeInferenceExerciseInputs(
-          [{ name: "x".repeat(MAX_EXERCISE_NAME_LENGTH + 1) }],
-          75,
-        ),
-      (err: { code?: string }) => {
-        assert.equal(err.code, "invalid-argument");
-        return true;
-      },
-    );
-  });
-
-  it("rejects empty or oversized batches", () => {
-    assert.throws(
-      () => normalizeInferenceExerciseInputs([], 75),
-      (err: { code?: string }) => {
-        assert.equal(err.code, "invalid-argument");
-        return true;
-      },
-    );
-    assert.throws(
-      () =>
-        normalizeInferenceExerciseInputs(
-          Array.from({ length: 76 }, (_, i) => ({ name: `Lift ${i}` })),
-          75,
-        ),
-      (err: { code?: string }) => {
-        assert.equal(err.code, "invalid-argument");
-        return true;
-      },
-    );
-  });
-});

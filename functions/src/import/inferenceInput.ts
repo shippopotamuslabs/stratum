@@ -1,7 +1,9 @@
 import { HttpsError } from "firebase-functions/v2/https";
 
-export const MAX_EXERCISE_NAME_LENGTH = 200;
-
+/**
+ * Canonical exercise input for LLM inference callables, after normalization.
+ * The per-callable schema modules alias their input types to this one.
+ */
 export interface InferenceExerciseInput {
   name: string;
   loggedSetCount: number;
@@ -9,12 +11,15 @@ export interface InferenceExerciseInput {
 
 /**
  * Validate and normalize an exercise batch for LLM inference callables.
- * Enforces array presence, batch limit, and per-name length cap before quota/LLM calls.
+ * Enforces array presence and the batch limit before quota/LLM calls.
+ *
+ * Per-name validation stays exactly as permissive as the v1 callables have
+ * always been (any non-empty trimmed name): tightening it would be a breaking
+ * change under docs/callable-function-versioning.md and needs a `_v2` callable.
  */
 export function normalizeInferenceExerciseInputs(
   exercises: unknown,
   maxBatch: number,
-  maxNameLength: number = MAX_EXERCISE_NAME_LENGTH,
 ): InferenceExerciseInput[] {
   if (!Array.isArray(exercises) || exercises.length === 0) {
     throw new HttpsError("invalid-argument", "exercises must be a non-empty array.");
@@ -36,12 +41,6 @@ export function normalizeInferenceExerciseInputs(
     const name = rawName.trim();
     if (!name) {
       continue;
-    }
-    if (name.length > maxNameLength) {
-      throw new HttpsError(
-        "invalid-argument",
-        `Exercise name exceeds maximum length of ${maxNameLength} characters.`,
-      );
     }
     const rawCount = (entry as { loggedSetCount?: unknown } | null | undefined)?.loggedSetCount;
     const loggedSetCount =

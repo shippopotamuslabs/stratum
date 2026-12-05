@@ -1,3 +1,5 @@
+import type { InferenceExerciseInput } from "./inferenceInput";
+
 export const MOVEMENT_PATTERNS = [
   "SquatPattern",
   "HipHinge",
@@ -68,10 +70,8 @@ export type MuscleGroup = (typeof MUSCLE_GROUPS)[number];
 export type SeedLoadingKind = (typeof SEED_LOADING_KINDS)[number];
 export type EquipmentKind = (typeof EQUIPMENT_KINDS)[number];
 
-export interface InferCustomLiftsExerciseInput {
-  name: string;
-  loggedSetCount: number;
-}
+/** Alias of the canonical inference input type (see ./inferenceInput). */
+export type InferCustomLiftsExerciseInput = InferenceExerciseInput;
 
 /** Closed seed loading method — maps 1:1 to a seed EquipmentId. */
 export interface SeedEquipmentLoading {
