@@ -18,7 +18,10 @@ import {
   buildProgramTemplateCompletionParams,
 } from "./llm/programTemplateLlmConvert";
 import { isOwnedProgramImportStoragePath } from "./programImportPath";
-import { assertWithinSizeLimit } from "./programTemplateLimits";
+import {
+  assertWithinSizeLimit,
+  downloadProgramTemplateBytes,
+} from "./programTemplateLimits";
 import type { NormalizedProgramTemplate } from "./deterministic/types";
 
 export interface CustomLlmProgramConvertDeps {
@@ -57,7 +60,7 @@ export async function customLlmProgramConvert(
     };
   }
 
-  const rawBytes = await deps.storage.download(rawStoragePath);
+  const rawBytes = await downloadProgramTemplateBytes(deps.storage, rawStoragePath);
   assertWithinSizeLimit(rawBytes.length);
 
   const fileName =

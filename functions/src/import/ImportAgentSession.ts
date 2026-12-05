@@ -4,7 +4,6 @@ import {
   createOpenRouterClient,
   importAgentSessionId,
 } from "../openrouterSession";
-import { getStorage } from "firebase-admin/storage";
 import { FieldValue, getFirestore } from "firebase-admin/firestore";
 import type { JobRef } from "./jobRef";
 import { updateJobIfPresent } from "./safeJobUpdate";
@@ -16,6 +15,8 @@ import {
 } from "./importDomainRules";
 import { parseFallbackWeightUnit } from "./weightUnit";
 import { renderSampleForAgent } from "./mappingConverter";
+import { MAX_HISTORY_SAMPLE_BYTES } from "./importLimits";
+import { createAdminToolStorage } from "./toolStorage";
 import { isOwnedImportStoragePath } from "./importPaths";
 
 export const MAX_TURNS = 15;
@@ -241,8 +242,10 @@ export async function runImportAgentSession(
       if (!isOwnedImportStoragePath(uid, jobId, path, "sample")) {
         throw new Error("Invalid sample storage path.");
       }
-      const bucket = getStorage().bucket();
-      const [sampleBytes] = await bucket.file(path).download();
+      const sampleBytes = await createAdminToolStorage().download(
+        path,
+        MAX_HISTORY_SAMPLE_BYTES,
+      );
       return renderSampleForAgent(sampleBytes, 50_000);
     },
     async createCompletion(messages) {

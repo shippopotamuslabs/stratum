@@ -5,6 +5,8 @@ import {
   PROGRAM_IMPORT_QUOTA,
   admitDailyMonthlyQuota,
 } from "../quota/dailyMonthlyQuota";
+import { assertStorageObjectWithinLimit } from "../import/importLimits";
+import { MAX_PROGRAM_TEMPLATE_FILE_BYTES } from "./programTemplateLimits";
 import { assertOwnedProgramImportStoragePath } from "./programImportPath";
 import { isProgramTemplateJobStale } from "./programTemplateJobGuards";
 
@@ -35,6 +37,11 @@ export const startProgramTemplateImport = onCall(async (request) => {
     );
   }
   assertOwnedProgramImportStoragePath(uid, data.jobId, data.rawStoragePath);
+
+  await assertStorageObjectWithinLimit(
+    data.rawStoragePath,
+    MAX_PROGRAM_TEMPLATE_FILE_BYTES,
+  );
 
   await admitDailyMonthlyQuota(uid, PROGRAM_IMPORT_QUOTA);
 

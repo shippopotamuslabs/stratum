@@ -4,7 +4,10 @@ import { detectAndParseProgramTemplate } from "./formatDetector";
 import { validateProgramTemplate } from "./types";
 import type { ProgramTemplateDeterministicResult } from "./types";
 import { isOwnedProgramImportStoragePath } from "../programImportPath";
-import { assertWithinSizeLimit } from "../programTemplateLimits";
+import {
+  assertWithinSizeLimit,
+  downloadProgramTemplateBytes,
+} from "../programTemplateLimits";
 
 export interface DeterministicProgramConvertDeps {
   uid: string;
@@ -34,7 +37,7 @@ export async function deterministicProgramConvert(
     return null;
   }
 
-  const rawBytes = await deps.storage.download(rawStoragePath);
+  const rawBytes = await downloadProgramTemplateBytes(deps.storage, rawStoragePath);
 
   // Abuse guard: reject oversized files before any parse. Throws ProgramTemplateTooLargeError,
   // which the trigger handler surfaces as a distinct "too large" rejection.
