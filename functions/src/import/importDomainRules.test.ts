@@ -23,11 +23,12 @@ describe("importDomainRules prompts", () => {
     assert.match(prompt, /weightUnit "Kg"/);
   });
 
-  it("user prompt repeats rules and includes example JSON", () => {
+  it("user prompt repeats rules, includes example JSON, and fences untrusted sample", () => {
     const prompt = buildImportAgentUserPrompt("date,reps,weight\n2025-01-01,5,100");
     assert.ok(prompt.includes(IMPORT_DOMAIN_RULES_CHECKLIST));
     assert.match(prompt, /"sessions"/);
     assert.match(prompt, /validationErrors/);
     assert.match(prompt, /date,reps,weight/);
+    assert.match(prompt, /<untrusted_file_sample>/);
   });
 });

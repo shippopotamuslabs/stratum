@@ -1,5 +1,5 @@
 import type OpenAI from "openai";
-import type { SandboxResult } from "./pythonSandbox";
+import type { ConversionResult, HistoryMappingSpec } from "./mappingConverter";
 
 export const VALID_NORMALIZED = {
   sessions: [{ id: "session-1", startedAt: "2025-01-01T10:00:00Z" }],
@@ -19,27 +19,17 @@ export const VALID_NORMALIZED = {
 
 export const VALID_NORMALIZED_JSON = JSON.stringify(VALID_NORMALIZED);
 
-export const SAMPLE_CONVERTER_SCRIPT = `
-def convert(raw_input: str) -> dict:
-    return {
-        "sessions": [{"id": "session-1", "startedAt": "2025-01-01T10:00:00Z"}],
-        "sets": [{
-            "id": "set-1",
-            "sessionId": "session-1",
-            "exerciseNameRaw": "Squat",
-            "setIndex": 1,
-            "weightAmount": 100,
-            "weightUnit": "Lb",
-            "reps": 8,
-            "completedAt": "2025-01-01T10:05:00Z",
-        }],
-    }
-`;
-
-export const INVALID_CONVERTER_SCRIPT = `
-def convert(raw_input: str) -> dict:
-    return {"sessions": [], "sets": [{"bad": True}]}
-`;
+export const SAMPLE_MAPPING_SPEC: HistoryMappingSpec = {
+  kind: "tabular",
+  delimiter: ",",
+  columns: {
+    exercise: "exercise_name",
+    date: "timestamp",
+    weight: "weight",
+    reps: "reps",
+  },
+  weightUnit: "Lb",
+};
 
 export function makeToolCall(
   id: string,
@@ -81,7 +71,7 @@ export function makeCompletion(
   };
 }
 
-export function sandboxSuccess(overrides: Partial<SandboxResult> = {}): SandboxResult {
+export function conversionSuccess(overrides: Partial<ConversionResult> = {}): ConversionResult {
   const outputJson = overrides.outputJson ?? VALID_NORMALIZED_JSON;
   const parsed = JSON.parse(outputJson) as { sets?: unknown[]; sessions?: unknown[] };
   return {

@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { dispatchTool } from "./tools";
+import { canonicalSpecStoragePath, dispatchTool } from "./tools";
 import { FakeJobRef } from "./jobRef";
 import { FakeToolStorage } from "./toolStorage";
 import {
@@ -8,89 +8,133 @@ import {
   validateNormalizedHistory,
 } from "./schemas";
 import {
-  SAMPLE_CONVERTER_SCRIPT,
-  sandboxSuccess,
+  conversionSuccess,
+  SAMPLE_MAPPING_SPEC,
   VALID_NORMALIZED,
 } from "./testFixtures";
 
 const UID = "user-1";
 const JOB_ID = "job-1";
+const SPEC_PATH = canonicalSpecStoragePath(UID, JOB_ID);
+const SAMPLE_PATH = "imports/user-1/job-1/sample/export.csv";
+const RAW_PATH = "imports/user-1/job-1/raw/export.csv";
+
+function seedSpecAndInputs(storage: FakeToolStorage) {
+  storage.files.set(SPEC_PATH, Buffer.from(JSON.stringify(SAMPLE_MAPPING_SPEC), "utf8"));
+  storage.files.set(
+    SAMPLE_PATH,
+    Buffer.from("exercise_name,weight,reps,timestamp\nSquat,100,8,2025-01-01T10:00:00Z"),
+  );
+  storage.files.set(
+    RAW_PATH,
+    Buffer.from("exercise_name,weight,reps,timestamp\nSquat,100,8,2025-06-01T10:00:00Z"),
+  );
+}
 
 function toolCtx(jobRef: FakeJobRef, storage: FakeToolStorage, overrides: Record<string, unknown> = {}) {
   return {
     uid: UID,
     jobId: JOB_ID,
     jobRef,
-    sampleStoragePath: "imports/user-1/job-1/sample/export.csv",
-    rawStoragePath: "imports/user-1/job-1/raw/export.csv",
+    sampleStoragePath: SAMPLE_PATH,
+    rawStoragePath: RAW_PATH,
     storage,
     ...overrides,
   };
 }
 
 describe("dispatchTool", () => {
-  it("write_conversion_script saves script and updates progress phase", async () => {
+  it("write_conversion_spec saves validated spec and updates progress phase", async () => {
     const jobRef = new FakeJobRef({});
     const storage = new FakeToolStorage();
     const result = await dispatchTool(
-      "write_conversion_script",
-      { intent: "Mapping CSV export", script: SAMPLE_CONVERTER_SCRIPT },
+      "write_conversion_spec",
+      { intent: "Mapping CSV export", spec: SAMPLE_MAPPING_SPEC },
       toolCtx(jobRef, storage),
     );
 
     assert.equal(result.isError, false);
     assert.equal(result.conversionUpdated, false);
-    const scriptPath = `imports/${UID}/${JOB_ID}/script/converter.py`;
-    assert.ok(storage.files.has(scriptPath));
-    assert.equal(jobRef.data.scriptStoragePath, scriptPath);
+    assert.ok(storage.files.has(SPEC_PATH));
+    assert.equal(jobRef.data.specStoragePath, SPEC_PATH);
     assert.equal(jobRef.data.progressPhase, "creating_converter");
-    assert.equal(jobRef.data.progressMessage, DEFAULT_INTENT.write_conversion_script);
+    assert.equal(jobRef.data.progressMessage, DEFAULT_INTENT.write_conversion_spec);
     assert.ok(jobRef.progressUpdates()[0]?.message?.includes("CSV"));
   });
 
-  it("write_conversion_script rejects empty script", async () => {
+  it("write_conversion_spec rejects missing or unsafe spec", async () => {
     const jobRef = new FakeJobRef({});
     const storage = new FakeToolStorage();
-    const result = await dispatchTool(
-      "write_conversion_script",
-      { intent: "test", script: "  " },
+    const missing = await dispatchTool(
+      "write_conversion_spec",
+      { intent: "test", spec: null },
       toolCtx(jobRef, storage),
     );
-    assert.equal(result.isError, true);
-    assert.match(result.content, /script is required/);
+    assert.equal(missing.isError, true);
+    assert.match(missing.content, /spec is required/);
+
+    const polluted = await dispatchTool(
+      "write_conversion_spec",
+      {
+        intent: "test",
+        spec: {
+          kind: "tabular",
+          columns: { exercise: "__proto__", date: "date", reps: "reps" },
+        },
+      },
+      toolCtx(jobRef, storage),
+    );
+    assert.equal(polluted.isError, true);
+    assert.match(polluted.content, /forbidden segment/i);
   });
 
-  it("execute_on_sample fails without prior script", async () => {
+  it("execute_on_sample fails without prior spec", async () => {
     const jobRef = new FakeJobRef({});
     const storage = new FakeToolStorage();
     const result = await dispatchTool(
       "execute_on_sample",
       { intent: "Testing sample" },
       toolCtx(jobRef, storage, {
-        runSandbox: async () => sandboxSuccess(),
+        runConverter: async () => conversionSuccess(),
       }),
     );
     assert.equal(result.isError, true);
-    assert.match(result.content, /No script saved yet/);
+    assert.match(result.content, /No conversion spec saved yet/);
   });
 
-  it("execute_on_sample returns preview and outcome message on success", async () => {
-    const jobRef = new FakeJobRef({
-      scriptStoragePath: `imports/${UID}/${JOB_ID}/script/converter.py`,
-    });
+  it("execute_on_sample ignores attacker-supplied storage path args and loads canonical spec", async () => {
+    const jobRef = new FakeJobRef({});
     const storage = new FakeToolStorage();
+    seedSpecAndInputs(storage);
+    storage.files.set(
+      "imports/attacker/job-evil/spec/mapping.json",
+      Buffer.from(
+        JSON.stringify({
+          kind: "tabular",
+          columns: { exercise: "BAD", date: "BAD", reps: "BAD" },
+        }),
+        "utf8",
+      ),
+    );
+    let observedExerciseCol: string | undefined;
+
     const result = await dispatchTool(
       "execute_on_sample",
       {
         intent: "Running quick test",
-        scriptStoragePath: jobRef.data.scriptStoragePath,
+        scriptStoragePath: "imports/attacker/job-evil/spec/mapping.json",
+        specStoragePath: "imports/attacker/job-evil/spec/mapping.json",
       },
       toolCtx(jobRef, storage, {
-        runSandbox: async () => sandboxSuccess({ rowCount: 42, sessionCount: 3 }),
+        runConverter: async (spec: { kind: string; columns?: { exercise?: string } }) => {
+          observedExerciseCol = spec.columns?.exercise;
+          return conversionSuccess({ rowCount: 42, sessionCount: 3 });
+        },
       }),
     );
 
     assert.equal(result.isError, false);
+    assert.equal(observedExerciseCol, "exercise_name");
     assert.equal(jobRef.data.progressPhase, "validating_sample");
     assert.match(String(jobRef.data.progressMessage), /42 sets found/);
     const payload = JSON.parse(result.content) as { rowCount: number; preview: string };
@@ -98,35 +142,33 @@ describe("dispatchTool", () => {
     assert.ok(payload.preview.includes("session-1"));
   });
 
-  it("execute_on_sample surfaces sandbox errors to the model", async () => {
-    const jobRef = new FakeJobRef({
-      scriptStoragePath: `imports/${UID}/${JOB_ID}/script/converter.py`,
-    });
+  it("execute_on_sample surfaces converter errors to the model", async () => {
+    const jobRef = new FakeJobRef({});
     const storage = new FakeToolStorage();
+    seedSpecAndInputs(storage);
     const result = await dispatchTool(
       "execute_on_sample",
-      { intent: "Test", scriptStoragePath: jobRef.data.scriptStoragePath },
+      { intent: "Test" },
       toolCtx(jobRef, storage, {
-        runSandbox: async () => {
-          throw new Error("Traceback: invalid column");
+        runConverter: async () => {
+          throw new Error("Invalid column mapping");
         },
       }),
     );
     assert.equal(result.isError, true);
-    assert.match(result.content, /invalid column/);
+    assert.match(result.content, /Invalid column mapping/);
     assert.equal(jobRef.data.progressMessage, "Test");
   });
 
-  it("execute_on_sample rejects invalid normalized schema from sandbox", async () => {
-    const jobRef = new FakeJobRef({
-      scriptStoragePath: `imports/${UID}/${JOB_ID}/script/converter.py`,
-    });
+  it("execute_on_sample rejects invalid normalized schema from converter", async () => {
+    const jobRef = new FakeJobRef({});
     const storage = new FakeToolStorage();
+    seedSpecAndInputs(storage);
     const result = await dispatchTool(
       "execute_on_sample",
-      { intent: "Test", scriptStoragePath: jobRef.data.scriptStoragePath },
+      { intent: "Test" },
       toolCtx(jobRef, storage, {
-        runSandbox: async () => ({
+        runConverter: async () => ({
           outputJson: JSON.stringify({ sessions: [], sets: [{ bad: true }] }),
           rowCount: 1,
           sessionCount: 0,
@@ -138,15 +180,14 @@ describe("dispatchTool", () => {
   });
 
   it("execute_on_sample returns validation errors for the model to fix", async () => {
-    const jobRef = new FakeJobRef({
-      scriptStoragePath: `imports/${UID}/${JOB_ID}/script/converter.py`,
-    });
+    const jobRef = new FakeJobRef({});
     const storage = new FakeToolStorage();
+    seedSpecAndInputs(storage);
     const result = await dispatchTool(
       "execute_on_sample",
-      { intent: "Test", scriptStoragePath: jobRef.data.scriptStoragePath },
+      { intent: "Test" },
       toolCtx(jobRef, storage, {
-        runSandbox: async () => ({
+        runConverter: async () => ({
           outputJson: JSON.stringify({
             sessions: [{ id: "s1", startedAt: "2025-01-01T00:00:00Z" }],
             sets: [
@@ -172,33 +213,43 @@ describe("dispatchTool", () => {
     assert.ok(payload.validationErrors.some((v) => v.includes("reps must be a positive integer")));
   });
 
-  it("execute_on_full builds slice, writes conversion, and sets latestConversion", async () => {
-    const jobRef = new FakeJobRef({
-      scriptStoragePath: `imports/${UID}/${JOB_ID}/script/converter.py`,
-    });
+  it("execute_on_full ignores attacker-supplied storage path args, writes conversion, and sets latestConversion", async () => {
+    const jobRef = new FakeJobRef({});
     const storage = new FakeToolStorage();
-    const rawPath = "imports/user-1/job-1/raw/export.csv";
+    seedSpecAndInputs(storage);
     storage.files.set(
-      rawPath,
-      Buffer.from("exercise_name,weight,reps,timestamp\nSquat,100,8,2025-06-01T10:00:00Z"),
+      "imports/attacker/job-evil/spec/mapping.json",
+      Buffer.from(
+        JSON.stringify({
+          kind: "tabular",
+          columns: { exercise: "BAD", date: "BAD", reps: "BAD" },
+        }),
+        "utf8",
+      ),
     );
+    let observedExerciseCol: string | undefined;
 
     const result = await dispatchTool(
       "execute_on_full",
-      { intent: "Full history convert", scriptStoragePath: jobRef.data.scriptStoragePath },
+      {
+        intent: "Full history convert",
+        scriptStoragePath: "imports/attacker/job-evil/spec/mapping.json",
+        specStoragePath: "imports/attacker/job-evil/spec/mapping.json",
+      },
       toolCtx(jobRef, storage, {
-        rawStoragePath: rawPath,
-        runSandbox: async () => sandboxSuccess({ rowCount: 10, sessionCount: 2 }),
+        runConverter: async (spec: { kind: string; columns?: { exercise?: string } }) => {
+          observedExerciseCol = spec.columns?.exercise;
+          return conversionSuccess({ rowCount: 10, sessionCount: 2 });
+        },
       }),
     );
 
     assert.equal(result.isError, false);
+    assert.equal(observedExerciseCol, "exercise_name");
     assert.equal(result.conversionUpdated, true);
     assert.equal(jobRef.data.progressPhase, "converting_full");
-    assert.ok(jobRef.data.fullSliceStoragePath);
-    assert.equal(jobRef.data.fullSliceStoragePath, rawPath);
+    assert.equal(jobRef.data.fullSliceStoragePath, RAW_PATH);
     assert.ok(jobRef.data.latestConversion);
-    // Unknown CSV — format stays unset (third-party).
     assert.equal(
       (jobRef.data.latestConversion as { format?: string }).format,
       undefined,
@@ -213,7 +264,6 @@ describe("dispatchTool", () => {
     const { resolveConversionFormat } = await import("./tools");
     const storage = new FakeToolStorage();
     const rawPath = "imports/user-1/job-1/raw/broken-stratum.json";
-    // Matches envelope markers; history is invalid so detectAndParse falls through.
     const brokenEnvelope = JSON.stringify({
       schema: "stratum.export.logs",
       schemaVersion: 1,
@@ -248,10 +298,10 @@ describe("dispatchTool", () => {
 
   it("execute_on_full sets format stratum when raw input is a Stratum log export", async () => {
     const jobRef = new FakeJobRef({
-      scriptStoragePath: `imports/${UID}/${JOB_ID}/script/converter.py`,
       fileName: "stratum-logs.json",
     });
     const storage = new FakeToolStorage();
+    seedSpecAndInputs(storage);
     const rawPath = "imports/user-1/job-1/raw/stratum-logs.json";
     const stratumEnvelope = JSON.stringify({
       schema: "stratum.export.logs",
@@ -287,10 +337,10 @@ describe("dispatchTool", () => {
 
     const result = await dispatchTool(
       "execute_on_full",
-      { intent: "Full history convert", scriptStoragePath: jobRef.data.scriptStoragePath },
+      { intent: "Full history convert" },
       toolCtx(jobRef, storage, {
         rawStoragePath: rawPath,
-        runSandbox: async () => sandboxSuccess({ rowCount: 1, sessionCount: 1 }),
+        runConverter: async () => conversionSuccess({ rowCount: 1, sessionCount: 1 }),
       }),
     );
 
@@ -302,10 +352,9 @@ describe("dispatchTool", () => {
   });
 
   it("execute_on_full persists normalized timestamps, not raw converter output", async () => {
-    const jobRef = new FakeJobRef({
-      scriptStoragePath: `imports/${UID}/${JOB_ID}/script/converter.py`,
-    });
+    const jobRef = new FakeJobRef({});
     const storage = new FakeToolStorage();
+    seedSpecAndInputs(storage);
     const rawOutput = {
       sessions: [{ id: "session-1", startedAt: "2025-12-28" }],
       sets: [
@@ -324,10 +373,10 @@ describe("dispatchTool", () => {
 
     const result = await dispatchTool(
       "execute_on_full",
-      { intent: "Full history convert", scriptStoragePath: jobRef.data.scriptStoragePath },
+      { intent: "Full history convert" },
       toolCtx(jobRef, storage, {
-        runSandbox: async () =>
-          sandboxSuccess({
+        runConverter: async () =>
+          conversionSuccess({
             outputJson: JSON.stringify(rawOutput),
             rowCount: 1,
             sessionCount: 1,
@@ -347,19 +396,15 @@ describe("dispatchTool", () => {
   });
 
   it("execute_on_sample rejects space-separated timestamps", async () => {
-    const jobRef = new FakeJobRef({
-      scriptStoragePath: `imports/${UID}/${JOB_ID}/script/converter.py`,
-    });
+    const jobRef = new FakeJobRef({});
     const storage = new FakeToolStorage();
+    seedSpecAndInputs(storage);
     const result = await dispatchTool(
       "execute_on_sample",
-      {
-        intent: "Testing sample",
-        scriptStoragePath: jobRef.data.scriptStoragePath,
-      },
+      { intent: "Testing sample" },
       toolCtx(jobRef, storage, {
-        runSandbox: async () =>
-          sandboxSuccess({
+        runConverter: async () =>
+          conversionSuccess({
             outputJson: JSON.stringify({
               sessions: [{ id: "session-1", startedAt: "2018-01-31 20:21:08" }],
               sets: [
@@ -384,19 +429,14 @@ describe("dispatchTool", () => {
   });
 
   it("uses default intent when model omits intent", async () => {
-    const jobRef = new FakeJobRef({
-      scriptStoragePath: `imports/${UID}/${JOB_ID}/script/converter.py`,
-    });
+    const jobRef = new FakeJobRef({});
     const storage = new FakeToolStorage();
-    storage.files.set(
-      "imports/user-1/job-1/raw/export.csv",
-      Buffer.from("a,b\n1,2"),
-    );
+    seedSpecAndInputs(storage);
     await dispatchTool(
       "execute_on_full",
-      { scriptStoragePath: jobRef.data.scriptStoragePath },
+      {},
       toolCtx(jobRef, storage, {
-        runSandbox: async () => sandboxSuccess(),
+        runConverter: async () => conversionSuccess(),
       }),
     );
     const firstProgress = jobRef.progressUpdates().find((p) => p.phase === "converting_full");
