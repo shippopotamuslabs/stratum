@@ -5,6 +5,7 @@ import { createAdminToolStorage } from "./toolStorage";
 import { deterministicConvert } from "./deterministic/deterministicConvert";
 import { assessHistoryImportFeasibility } from "./feasibility/assessHistoryImportFeasibility";
 import { updateJobIfPresent } from "./safeJobUpdate";
+import { isOwnedImportStoragePath } from "./importPaths";
 
 /**
  * Trigger for historical training-log import jobs.
@@ -12,7 +13,7 @@ import { updateJobIfPresent } from "./safeJobUpdate";
  * 1. Claim the job as `agent_running` so concurrent guards and heartbeats see live work.
  * 2. Deterministic parsers (Hevy / Strong / MacroFactor / Alpha Progression).
  * 3. On miss: light feasibility gate (reject empty/garbage without OpenRouter).
- * 4. On candidate: multi-turn OpenRouter agent + Python sandbox converter.
+ * 4. On candidate: multi-turn OpenRouter agent + declarative mapping spec converter.
  */
 export const processImportJob = onDocumentWritten(
   {
@@ -43,10 +44,10 @@ export const processImportJob = onDocumentWritten(
 
     // Claim promptly so a hard timeout leaves a timestamped `agent_running` doc that startImport
     // can stale-out. Deterministic and agent paths both run under this in-flight status.
-    const claimed = await getFirestore().runTransaction(async (tx) => {
+    const claimedData = await getFirestore().runTransaction(async (tx) => {
       const snap = await tx.get(jobRef);
       if (!snap.exists || snap.data()?.status !== "pending_agent") {
-        return false;
+        return null;
       }
       tx.update(jobRef, {
         status: "agent_running",
@@ -55,9 +56,25 @@ export const processImportJob = onDocumentWritten(
         progressUpdatedAt: FieldValue.serverTimestamp(),
         updatedAt: FieldValue.serverTimestamp(),
       });
-      return true;
+      return snap.data() ?? {};
     });
-    if (!claimed) {
+    if (!claimedData) {
+      return;
+    }
+
+    // Re-validate storage paths from the authoritative claimed doc before any Admin SDK read.
+    if (
+      !isOwnedImportStoragePath(uid, jobId, claimedData.rawStoragePath, "raw") ||
+      !isOwnedImportStoragePath(uid, jobId, claimedData.sampleStoragePath, "sample")
+    ) {
+      console.warn(`import job ${uid}/${jobId} rejected invalid storage path`);
+      await updateJobIfPresent(jobRef, {
+        status: "failed",
+        progressPhase: "failed",
+        progressMessage: "Import failed",
+        errorMessage: "Invalid upload storage path.",
+        updatedAt: FieldValue.serverTimestamp(),
+      });
       return;
     }
 
@@ -85,29 +102,22 @@ export const processImportJob = onDocumentWritten(
 
     // Light pre-agent gate: empty / binary garbage / structureless text → rejected (no OpenRouter).
     try {
-      const jobSnap = await jobRef.get();
-      const rawStoragePath = jobSnap.data()?.rawStoragePath;
-      if (typeof rawStoragePath === "string" && rawStoragePath.length > 0) {
-        const rawBytes = await storage.download(rawStoragePath);
-        const fileName =
-          typeof jobSnap.data()?.fileName === "string"
-            ? (jobSnap.data()?.fileName as string)
-            : "";
-        const feasibility = assessHistoryImportFeasibility(rawBytes, fileName);
-        if (feasibility.decision === "reject") {
-          console.info(
-            `history import rejected ${uid}/${jobId}: ${feasibility.reasonCode} — ${feasibility.message}`,
-          );
-          await updateJobIfPresent(jobRef, {
-            status: "rejected",
-            progressPhase: "failed",
-            progressMessage: "Unsupported file format",
-            errorMessage: feasibility.message,
-            rejectReasonCode: feasibility.reasonCode,
-            updatedAt: FieldValue.serverTimestamp(),
-          });
-          return;
-        }
+      const rawBytes = await storage.download(claimedData.rawStoragePath);
+      const fileName = typeof claimedData.fileName === "string" ? claimedData.fileName : "";
+      const feasibility = assessHistoryImportFeasibility(rawBytes, fileName);
+      if (feasibility.decision === "reject") {
+        console.info(
+          `history import rejected ${uid}/${jobId}: ${feasibility.reasonCode} — ${feasibility.message}`,
+        );
+        await updateJobIfPresent(jobRef, {
+          status: "rejected",
+          progressPhase: "failed",
+          progressMessage: "Unsupported file format",
+          errorMessage: feasibility.message,
+          rejectReasonCode: feasibility.reasonCode,
+          updatedAt: FieldValue.serverTimestamp(),
+        });
+        return;
       }
     } catch (err) {
       // Download/read failures fall through to the agent path, which will fail with its own handling.

@@ -2,6 +2,7 @@ import { Timestamp, FieldValue } from "firebase-admin/firestore";
 import { validateNormalizedHistory } from "../schemas";
 import { parseFallbackWeightUnit } from "../weightUnit";
 import { detectAndParse } from "./formatDetector";
+import { isOwnedImportStoragePath } from "../importPaths";
 import type { DeterministicResult } from "./types";
 
 /**
@@ -50,7 +51,7 @@ export async function deterministicConvert(
   const jobSnap = await deps.jobRef.get();
   const jobData = jobSnap.data();
   const rawStoragePath = jobData?.rawStoragePath;
-  if (typeof rawStoragePath !== "string" || rawStoragePath.length === 0) {
+  if (!isOwnedImportStoragePath(deps.uid, deps.jobId, rawStoragePath, "raw")) {
     return null;
   }
 
