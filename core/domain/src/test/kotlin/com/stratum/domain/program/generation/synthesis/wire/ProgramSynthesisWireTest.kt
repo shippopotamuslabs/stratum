@@ -400,6 +400,41 @@ class ProgramSynthesisWireTest {
         assertTrue(ex.message!!.contains("Invalid program synthesis result JSON"))
     }
 
+    @Test
+    fun `decodeRequest rejects unbounded problem dimensions and target ranges`() {
+        val baseline =
+            ProgramSynthesisWire.encodeRequest(
+                mapOf("Chest" to WeeklyVolumeTarget(min = 6.0, aim = 12.0, max = 18.0)),
+                minimalContext(),
+            )
+
+        assertThrows(ProgramSynthesisWireException::class.java) {
+            ProgramSynthesisWire.decodeRequest(
+                baseline.replace("\"trainingDaysPerWeek\":4", "\"trainingDaysPerWeek\":100000"),
+            )
+        }
+        assertThrows(ProgramSynthesisWireException::class.java) {
+            ProgramSynthesisWire.decodeRequest(
+                baseline.replace("\"trainingDaysPerWeek\":4", "\"trainingDaysPerWeek\":7"),
+            )
+        }
+        assertThrows(ProgramSynthesisWireException::class.java) {
+            ProgramSynthesisWire.decodeRequest(
+                baseline.replace("\"sessionLengthMinutes\":60", "\"sessionLengthMinutes\":241"),
+            )
+        }
+        assertThrows(ProgramSynthesisWireException::class.java) {
+            ProgramSynthesisWire.decodeRequest(
+                baseline.replace("\"trainingDaysPerWeek\":4", "\"trainingDaysPerWeek\":4,\"cycleLength\":15"),
+            )
+        }
+        assertThrows(ProgramSynthesisWireException::class.java) {
+            ProgramSynthesisWire.decodeRequest(
+                baseline.replace("\"max\":18.0", "\"max\":1000.0"),
+            )
+        }
+    }
+
     private fun minimalContext(): ProgramGenerationContext {
         val bench =
             LiftContext(

@@ -37,6 +37,14 @@ from . import domain as D
 
 MODEL_VERSION_V1 = "v1"
 
+MAX_TRAINING_DAYS_PER_WEEK = 6
+MAX_CYCLE_LENGTH = 14
+MAX_SESSION_LENGTH_MINUTES = 240
+MAX_MUSCLE_ENTRIES = 30
+MAX_LIFT_ENTRIES = 500
+MAX_WEEKLY_TARGET_SETS = 100.0
+MAX_INCREMENT_TIERS = 64
+
 _VERSION_RE = re.compile(r"^v(\d+)(\.\d+)*$")
 
 ROLE_ISOLATION_ALIAS = "Isolation"
@@ -130,10 +138,38 @@ def _opt_string(value, what: str):
     return _require_string(value, what)
 
 
-def _opt_int(value, what: str):
+def _require_bounded_int(value, what: str, minimum: int, maximum: int) -> int:
+    num = _require_int(value, what)
+    if num < minimum or num > maximum:
+        raise WireError(f"{what} must be between {minimum} and {maximum} (was {num})")
+    return num
+
+
+def _require_bounded_number(value, what: str, minimum: float, maximum: float) -> float:
+    num = _require_number(value, what)
+    if num < minimum or num > maximum:
+        raise WireError(f"{what} must be between {minimum} and {maximum} (was {num})")
+    return num
+
+
+def _require_bounded_object(value, what: str, max_entries: int) -> dict:
+    obj = _require_object(value, what)
+    if len(obj) > max_entries:
+        raise WireError(f"{what} exceeds maximum size of {max_entries} entries")
+    return obj
+
+
+def _require_bounded_list(value, what: str, max_items: int) -> list:
+    lst = _require_list(value, what)
+    if len(lst) > max_items:
+        raise WireError(f"{what} exceeds maximum length of {max_items}")
+    return lst
+
+
+def _opt_bounded_int(value, what: str, minimum: int, maximum: int):
     if value is None:
         return None
-    return _require_int(value, what)
+    return _require_bounded_int(value, what, minimum, maximum)
 
 
 def _opt_number(value, what: str):
@@ -158,7 +194,9 @@ def decode_request(payload: dict) -> dict:
         raise WireError("Missing required field: weeklyTargets")
     weekly_targets = {
         muscle: _decode_weekly_target(t, f"weeklyTargets[{muscle}]")
-        for muscle, t in _require_object(weekly, "weeklyTargets").items()
+        for muscle, t in _require_bounded_object(
+            weekly, "weeklyTargets", MAX_MUSCLE_ENTRIES
+        ).items()
     }
 
     ctx_raw = root.get("context")
@@ -179,9 +217,9 @@ def _decode_weekly_target(value, what: str) -> dict:
         if key not in obj:
             raise WireError(f"Missing required field: {what}.{key}")
     return {
-        "min": _require_number(obj["min"], f"{what}.min"),
-        "aim": _require_number(obj["aim"], f"{what}.aim"),
-        "max": _require_number(obj["max"], f"{what}.max"),
+        "min": _require_bounded_number(obj["min"], f"{what}.min", 0.0, MAX_WEEKLY_TARGET_SETS),
+        "aim": _require_bounded_number(obj["aim"], f"{what}.aim", 0.0, MAX_WEEKLY_TARGET_SETS),
+        "max": _require_bounded_number(obj["max"], f"{what}.max", 0.0, MAX_WEEKLY_TARGET_SETS),
     }
 
 
@@ -209,28 +247,40 @@ def _decode_context(obj: dict) -> dict:
 
     lifts = {
         lift_id: _decode_lift(_require_object(v, f"liftsById[{lift_id}]"))
-        for lift_id, v in _require_object(obj["liftsById"], "liftsById").items()
+        for lift_id, v in _require_bounded_object(
+            obj["liftsById"], "liftsById", MAX_LIFT_ENTRIES
+        ).items()
     }
-    enabled = obj.get("enabledLiftIds")
-    if not isinstance(enabled, list) or any(
-        not isinstance(i, str) for i in enabled
-    ):
+    enabled = _require_bounded_list(
+        obj.get("enabledLiftIds"), "context.enabledLiftIds", MAX_LIFT_ENTRIES
+    )
+    if any(not isinstance(i, str) for i in enabled):
         raise WireError("Expected string array for context.enabledLiftIds")
+
+    cycle_length = _opt_bounded_int(
+        obj.get("cycleLength"), "context.cycleLength", 1, MAX_CYCLE_LENGTH
+    )
 
     return {
         # Free-form; never validated.
         "trainingAge": training_age,
         "lastTrained": last_trained,
-        "sessionLengthMinutes": _opt_int(
-            obj.get("sessionLengthMinutes"), "context.sessionLengthMinutes"
+        "sessionLengthMinutes": _opt_bounded_int(
+            obj.get("sessionLengthMinutes"),
+            "context.sessionLengthMinutes",
+            1,
+            MAX_SESSION_LENGTH_MINUTES,
         ),
-        "trainingDaysPerWeek": _require_int(
-            obj["trainingDaysPerWeek"], "context.trainingDaysPerWeek"
+        "trainingDaysPerWeek": _require_bounded_int(
+            obj["trainingDaysPerWeek"],
+            "context.trainingDaysPerWeek",
+            1,
+            MAX_TRAINING_DAYS_PER_WEEK,
         ),
         "specialization": {
             muscle: _decode_specialization_level(level)
-            for muscle, level in _require_object(
-                obj["specialization"], "specialization"
+            for muscle, level in _require_bounded_object(
+                obj["specialization"], "specialization", MAX_MUSCLE_ENTRIES
             ).items()
         },
         "liftsById": lifts,
@@ -238,8 +288,10 @@ def _decode_context(obj: dict) -> dict:
             muscle: _decode_snapshot(
                 _require_object(v, f"snapshots[{muscle}]")
             )
-            for muscle, v in _require_object(
-                obj["muscleVolumeSnapshotsByMuscle"], "snapshots"
+            for muscle, v in _require_bounded_object(
+                obj["muscleVolumeSnapshotsByMuscle"],
+                "snapshots",
+                MAX_MUSCLE_ENTRIES,
             ).items()
         },
         "volumeCorrelationsByMuscle": {
@@ -256,8 +308,10 @@ def _decode_context(obj: dict) -> dict:
                     "evidence", ""
                 ),
             }
-            for muscle, v in _require_object(
-                obj["volumeCorrelationsByMuscle"], "correlations"
+            for muscle, v in _require_bounded_object(
+                obj["volumeCorrelationsByMuscle"],
+                "correlations",
+                MAX_MUSCLE_ENTRIES,
             ).items()
         },
         "enabledLiftIds": set(enabled),
@@ -265,21 +319,25 @@ def _decode_context(obj: dict) -> dict:
         # (v1.minor additions) map to None rather than failing.
         "movementPatternByLiftId": {
             lift_id: _decode_pattern_or_none(v)
-            for lift_id, v in _require_object(
-                obj["movementPatternByLiftId"], "movementPatternByLiftId"
+            for lift_id, v in _require_bounded_object(
+                obj["movementPatternByLiftId"],
+                "movementPatternByLiftId",
+                MAX_LIFT_ENTRIES,
             ).items()
         },
         "liftEffectivenessByLiftId": {
             lift_id: _decode_effectiveness(
                 _require_object(v, f"effectiveness[{lift_id}]"), lift_id
             )
-            for lift_id, v in _require_object(
-                obj["liftEffectivenessByLiftId"], "effectiveness"
+            for lift_id, v in _require_bounded_object(
+                obj["liftEffectivenessByLiftId"],
+                "effectiveness",
+                MAX_LIFT_ENTRIES,
             ).items()
         },
         # Optional cycle-space rest pattern; omitted means server defaults.
         "restSlotIndices": _decode_rest_slots(obj.get("restSlotIndices")),
-        "cycleLength": _opt_int(obj.get("cycleLength"), "context.cycleLength"),
+        "cycleLength": cycle_length,
     }
 
 
@@ -344,25 +402,30 @@ def _decode_lift(obj: dict) -> dict:
     tiers = obj.get("incrementTiers", [])
     if tiers is None:
         tiers = []
-    if not isinstance(tiers, list):
-        raise WireError("Expected array for lift.incrementTiers")
+    tiers = _require_bounded_list(tiers, "lift.incrementTiers", MAX_INCREMENT_TIERS)
     return {
         "id": _require_string(obj["id"], "lift.id"),
         "name": _require_string(obj["name"], "lift.name"),
         "movementPattern": movement_pattern,
         "movementPatterns": [
             p
-            for p in _require_list(obj["movementPatterns"], "lift.movementPatterns")
+            for p in _require_bounded_list(
+                obj["movementPatterns"], "lift.movementPatterns", MAX_MUSCLE_ENTRIES
+            )
             if isinstance(p, str) and _known_pattern(p)
         ],
         "primaryMuscles": [
             m
-            for m in _require_list(obj["primaryMuscles"], "lift.primaryMuscles")
+            for m in _require_bounded_list(
+                obj["primaryMuscles"], "lift.primaryMuscles", MAX_MUSCLE_ENTRIES
+            )
             if isinstance(m, str)
         ],
         "secondaryMuscles": [
             m
-            for m in _require_list(obj["secondaryMuscles"], "lift.secondaryMuscles")
+            for m in _require_bounded_list(
+                obj["secondaryMuscles"], "lift.secondaryMuscles", MAX_MUSCLE_ENTRIES
+            )
             if isinstance(m, str)
         ],
         "mainstream": obj.get("mainstream"),
@@ -442,9 +505,11 @@ def _decode_effectiveness(obj: dict, lift_id: str) -> dict:
 def _decode_rest_slots(value):
     if value is None:
         return None
-    if not isinstance(value, list):
-        raise WireError("Expected int array for context.restSlotIndices")
-    return {_require_int(i, "restSlotIndices[]") for i in value}
+    items = _require_bounded_list(value, "context.restSlotIndices", MAX_CYCLE_LENGTH)
+    return {
+        _require_bounded_int(i, "restSlotIndices[]", 0, MAX_CYCLE_LENGTH - 1)
+        for i in items
+    }
 
 
 # --------------------------------------------------------------------------
