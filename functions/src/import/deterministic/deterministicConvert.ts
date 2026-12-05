@@ -2,6 +2,7 @@ import { Timestamp, FieldValue } from "firebase-admin/firestore";
 import { validateNormalizedHistory } from "../schemas";
 import { parseFallbackWeightUnit } from "../weightUnit";
 import { detectAndParse } from "./formatDetector";
+import { MAX_HISTORY_RAW_BYTES } from "../importLimits";
 import { isOwnedImportStoragePath } from "../importPaths";
 import type { DeterministicResult } from "./types";
 
@@ -11,7 +12,7 @@ import type { DeterministicResult } from "./types";
  * injected in tests.
  */
 export interface DeterministicStorage {
-  download(path: string): Promise<Buffer>;
+  download(path: string, maxBytes?: number): Promise<Buffer>;
   save(path: string, content: string | Buffer, contentType?: string): Promise<void>;
 }
 
@@ -55,7 +56,7 @@ export async function deterministicConvert(
     return null;
   }
 
-  const rawBytes = await deps.storage.download(rawStoragePath);
+  const rawBytes = await deps.storage.download(rawStoragePath, MAX_HISTORY_RAW_BYTES);
 
   const detected = await detectAndParse(rawBytes, (jobData?.fileName as string | undefined) ?? "");
   if (!detected) {

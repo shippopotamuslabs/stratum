@@ -17,8 +17,13 @@ import {
   convertProgramTemplateWithLlm,
   buildProgramTemplateCompletionParams,
 } from "./llm/programTemplateLlmConvert";
+import { StorageObjectTooLargeError } from "../import/importLimits";
 import { isOwnedProgramImportStoragePath } from "./programImportPath";
-import { assertWithinSizeLimit } from "./programTemplateLimits";
+import {
+  MAX_PROGRAM_TEMPLATE_FILE_BYTES,
+  ProgramTemplateTooLargeError,
+  assertWithinSizeLimit,
+} from "./programTemplateLimits";
 import type { NormalizedProgramTemplate } from "./deterministic/types";
 
 export interface CustomLlmProgramConvertDeps {
@@ -57,7 +62,18 @@ export async function customLlmProgramConvert(
     };
   }
 
-  const rawBytes = await deps.storage.download(rawStoragePath);
+  let rawBytes: Buffer;
+  try {
+    rawBytes = await deps.storage.download(
+      rawStoragePath,
+      MAX_PROGRAM_TEMPLATE_FILE_BYTES,
+    );
+  } catch (err) {
+    if (err instanceof StorageObjectTooLargeError) {
+      throw new ProgramTemplateTooLargeError(err.sizeBytes);
+    }
+    throw err;
+  }
   assertWithinSizeLimit(rawBytes.length);
 
   const fileName =
