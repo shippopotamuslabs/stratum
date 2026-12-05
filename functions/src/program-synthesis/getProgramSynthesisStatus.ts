@@ -1,11 +1,12 @@
 import { getFirestore } from "firebase-admin/firestore";
-import { onCall, HttpsError } from "firebase-functions/v2/https";
+import { HttpsError } from "firebase-functions/v2/https";
+import { appCheckedOnCall } from "../appCheckedOnCall";
 
 /**
  * Status poller for program-synthesis jobs. Mirrors `getProgramTemplateJobStatus.ts` but
  * reads from `synthesisJobs` and returns the solver result Storage path when ready.
  */
-export const getProgramSynthesisStatus = onCall({ enforceAppCheck: true }, async (request) => {
+export const getProgramSynthesisStatus = appCheckedOnCall(async (request) => {
   if (!request.auth) {
     throw new HttpsError("unauthenticated", "Sign-in required.");
   }

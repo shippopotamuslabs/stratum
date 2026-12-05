@@ -1,9 +1,10 @@
 import { getFirestore } from "firebase-admin/firestore";
-import { onCall, HttpsError } from "firebase-functions/v2/https";
+import { HttpsError } from "firebase-functions/v2/https";
+import { appCheckedOnCall } from "../appCheckedOnCall";
 import { sanitizeClientProgressMessage } from "./schemas";
 import type { ImportProgressPhase } from "./schemas";
 
-export const getImportJobStatus = onCall({ enforceAppCheck: true }, async (request) => {
+export const getImportJobStatus = appCheckedOnCall(async (request) => {
   if (!request.auth) {
     throw new HttpsError("unauthenticated", "Sign-in required.");
   }

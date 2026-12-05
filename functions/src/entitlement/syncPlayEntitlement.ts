@@ -6,7 +6,8 @@
  */
 import { createHash } from "node:crypto";
 import { FieldValue, getFirestore } from "firebase-admin/firestore";
-import { onCall, HttpsError } from "firebase-functions/v2/https";
+import { HttpsError } from "firebase-functions/v2/https";
+import { appCheckedOnCall } from "../appCheckedOnCall";
 import {
   OVERRIDE_ENTITLEMENT_DOC_ID,
   PLAY_ENTITLEMENT_DOC_ID,
@@ -218,7 +219,7 @@ export async function syncPlayEntitlementWithDeps(
   });
 }
 
-export const syncPlayEntitlement = onCall({ enforceAppCheck: true }, async (request) => {
+export const syncPlayEntitlement = appCheckedOnCall(async (request) => {
   if (!request.auth) {
     throw new HttpsError("unauthenticated", "Sign-in required.");
   }

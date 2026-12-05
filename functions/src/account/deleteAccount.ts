@@ -8,7 +8,8 @@
 import { getStorage } from "firebase-admin/storage";
 import { getAuth } from "firebase-admin/auth";
 import { getFirestore } from "firebase-admin/firestore";
-import { onCall, HttpsError } from "firebase-functions/v2/https";
+import { HttpsError } from "firebase-functions/v2/https";
+import { appCheckedOnCall } from "../appCheckedOnCall";
 
 /**
  * Storage object prefixes owned by a user (must stay aligned with client import/synthesis paths).
@@ -108,9 +109,8 @@ export async function deleteUserCloudAccount(
   }
 }
 
-export const deleteAccount = onCall(
+export const deleteAccount = appCheckedOnCall(
   {
-    enforceAppCheck: true,
     timeoutSeconds: 120,
     memory: "512MiB",
   },

@@ -1,5 +1,6 @@
 import OpenAI from "openai";
-import { onCall, HttpsError } from "firebase-functions/v2/https";
+import { HttpsError } from "firebase-functions/v2/https";
+import { appCheckedOnCall } from "../appCheckedOnCall";
 import {
   buildOpenRouterChatCompletionExtras,
   createOpenRouterClient,
@@ -126,9 +127,8 @@ export function parseScanModelContent(content: string | null | undefined): Scann
   return parseScannedTiers(parsed);
 }
 
-export const inferEquipmentIncrements = onCall(
+export const inferEquipmentIncrements = appCheckedOnCall(
   {
-    enforceAppCheck: true,
     secrets: ["OPENROUTER_API_KEY", "OPENROUTER_VISION_MODEL"],
     // Single vision call with structured output; keep headroom like the siblings.
     timeoutSeconds: 120,

@@ -1,12 +1,13 @@
 import { getFirestore } from "firebase-admin/firestore";
-import { onCall, HttpsError } from "firebase-functions/v2/https";
+import { HttpsError } from "firebase-functions/v2/https";
+import { appCheckedOnCall } from "../appCheckedOnCall";
 
 /**
  * Status poller for program-template import jobs. Mirrors `getImportJobStatus.ts` but reads from
  * the `programImportJobs` collection and returns the template Storage path (no row/session counts —
  * a program template is a small structured document).
  */
-export const getProgramTemplateJobStatus = onCall({ enforceAppCheck: true }, async (request) => {
+export const getProgramTemplateJobStatus = appCheckedOnCall(async (request) => {
   if (!request.auth) {
     throw new HttpsError("unauthenticated", "Sign-in required.");
   }

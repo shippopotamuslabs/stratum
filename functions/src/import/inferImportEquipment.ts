@@ -1,5 +1,6 @@
 import OpenAI from "openai";
-import { onCall, HttpsError } from "firebase-functions/v2/https";
+import { HttpsError } from "firebase-functions/v2/https";
+import { appCheckedOnCall } from "../appCheckedOnCall";
 import {
   buildOpenRouterChatCompletionExtras,
   createOpenRouterClient,
@@ -26,9 +27,8 @@ import { normalizeInferenceExerciseInputs } from "./inferenceInput";
  * duration of `ResolveImportLiftsUseCase` (equipment closure + sparse-import fallback) and is
  * never persisted. Mirrors `inferCustomLifts` for auth/secrets/routing.
  */
-export const inferImportEquipment = onCall(
+export const inferImportEquipment = appCheckedOnCall(
   {
-    enforceAppCheck: true,
     secrets: ["OPENROUTER_API_KEY", "OPENROUTER_MODEL_SMALL"],
   },
   async (request) => {

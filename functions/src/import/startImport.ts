@@ -1,5 +1,6 @@
 import { FieldValue, getFirestore } from "firebase-admin/firestore";
-import { onCall, HttpsError } from "firebase-functions/v2/https";
+import { HttpsError } from "firebase-functions/v2/https";
+import { appCheckedOnCall } from "../appCheckedOnCall";
 import { assertUserEntitled } from "../entitlement/assertEntitled";
 import {
   HISTORY_IMPORT_QUOTA,
@@ -29,7 +30,7 @@ export { assertOwnedImportStoragePaths, isOwnedImportStoragePath, parseOwnedImpo
  * client, or retry). Only failing stale jobs left cancelled-but-fresh jobs blocking retries with
  * "another import is already in progress" for up to HISTORICAL_IMPORT_STALE_JOB_MS.
  */
-export const startImport = onCall({ enforceAppCheck: true }, async (request) => {
+export const startImport = appCheckedOnCall(async (request) => {
   if (!request.auth) {
     throw new HttpsError("unauthenticated", "Sign-in required.");
   }
