@@ -68,6 +68,12 @@ export type MuscleGroup = (typeof MUSCLE_GROUPS)[number];
 export type SeedLoadingKind = (typeof SEED_LOADING_KINDS)[number];
 export type EquipmentKind = (typeof EQUIPMENT_KINDS)[number];
 
+/**
+ * The canonical exercise-input shape for LLM inference callables.
+ * `normalizeInferenceExerciseInputs` (./inferenceInput) returns this type and
+ * the import-equipment schema aliases its own input type to it, so the shape
+ * is defined exactly once.
+ */
 export interface InferCustomLiftsExerciseInput {
   name: string;
   loggedSetCount: number;

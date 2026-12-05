@@ -12,6 +12,9 @@
  */
 import { FieldValue, getFirestore } from "firebase-admin/firestore";
 import { HttpsError } from "firebase-functions/v2/https";
+import { nonNegInt, utcMonthKey } from "../quota/quotaCore";
+
+export { utcMonthKey };
 
 /** Program-synthesis **starts** allowed per uid per UTC calendar month (failed or ready). */
 export const MAX_SYNTHESIS_PER_MONTH = 10;
@@ -29,22 +32,8 @@ export type SynthesisQuotaDoc = {
   successCount: number;
 };
 
-/** UTC calendar month key, e.g. `"2026-07"`. */
-export function utcMonthKey(date: Date = new Date()): string {
-  const y = date.getUTCFullYear();
-  const m = date.getUTCMonth() + 1;
-  return `${y.toString().padStart(4, "0")}-${m.toString().padStart(2, "0")}`;
-}
-
 export function synthesisQuotaPath(uid: string): string {
   return `users/${uid}/synthesisQuota/${SYNTHESIS_QUOTA_DOC_ID}`;
-}
-
-function nonNegInt(value: unknown): number {
-  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
-    return 0;
-  }
-  return Math.floor(value);
 }
 
 /**

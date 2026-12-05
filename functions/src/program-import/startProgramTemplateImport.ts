@@ -1,6 +1,10 @@
 import { FieldValue, getFirestore } from "firebase-admin/firestore";
 import { onCall, HttpsError } from "firebase-functions/v2/https";
 import { assertUserEntitled } from "../entitlement/assertEntitled";
+import {
+  PROGRAM_IMPORT_QUOTA,
+  admitDailyMonthlyQuota,
+} from "../quota/dailyMonthlyQuota";
 import { assertOwnedProgramImportStoragePath } from "./programImportPath";
 import { isProgramTemplateJobStale } from "./programTemplateJobGuards";
 
@@ -31,6 +35,8 @@ export const startProgramTemplateImport = onCall(async (request) => {
     );
   }
   assertOwnedProgramImportStoragePath(uid, data.jobId, data.rawStoragePath);
+
+  await admitDailyMonthlyQuota(uid, PROGRAM_IMPORT_QUOTA);
 
   const db = getFirestore();
   const activeQuery = await db

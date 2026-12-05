@@ -12,13 +12,12 @@
  */
 import { matchEquipmentEnum } from "./gymEquipmentBm25";
 import { GYM_EQUIPMENT, GYM_EQUIPMENT_SET, type GymEquipment } from "./gymEquipmentVocabulary";
+import type { InferCustomLiftsExerciseInput } from "./customLiftInferenceSchema";
 
 export { GYM_EQUIPMENT, type GymEquipment };
 
-export interface InferImportEquipmentExerciseInput {
-  name: string;
-  loggedSetCount?: number;
-}
+/** Alias of the canonical inference input type (see ./customLiftInferenceSchema). */
+export type InferImportEquipmentExerciseInput = InferCustomLiftsExerciseInput;
 
 export interface InferredEquipmentRow {
   name: string;
