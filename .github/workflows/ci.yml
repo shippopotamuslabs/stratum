@@ -1,4 +1,4 @@
-# Stratum CI — GitHub Actions port of .gitlab-ci.yml (DRAFT, T-6).
+# Stratum CI — GitHub Actions.
 # See PORT-NOTES.md for the job-by-job mapping and every behavior delta.
 #
 # Gate model preserved (STR-154):
@@ -6,8 +6,8 @@
 #   - push pipelines on main build + deploy only (no re-testing).
 #   - the nightly schedule runs the full suite as the safety net.
 #
-# GitLab `workflow:rules` equivalence:
-#   - merge_request_event && target == default branch  -> pull_request: branches: [main]
+# Trigger model:
+#   - PR targeting the default branch                   -> pull_request: branches: [main]
 #     (stacked PRs run against their base branch; path gates keep the STR-110 cost control)
 #   - push to default branch                            -> push: branches: [main]
 #     (pushes to any other branch create no pipeline at all)
@@ -21,7 +21,7 @@ name: CI
   push:
     branches: [main]
   schedule:
-    # GitLab nightly was 02:00; Actions cron is UTC-only with no DST
+    # The nightly ran at 02:00 local; Actions cron is UTC-only with no DST
     # tracking. 06:00 UTC = 02:00 EDT (Mar–Nov) / 01:00 EST (winter).
     # DECISION PENDING: accept the winter drift, or use 07:00 UTC
     # (03:00 EDT / 02:00 EST). See PORT-NOTES.md.
@@ -29,21 +29,20 @@ name: CI
   workflow_dispatch:
     inputs:
       force_screenshot_tests:
-        description: "Run screenshot-tests even if no UI paths changed (GitLab manual fallback)"
+        description: "Run screenshot-tests even if no UI paths changed (manual fallback)"
         type: boolean
         default: false
       force_solver_contract_tests:
-        description: "Run solver-contract-tests even if the contract surface did not change (GitLab manual fallback)"
+        description: "Run solver-contract-tests even if the contract surface did not change (manual fallback)"
         type: boolean
         default: false
       force_osv_scan:
-        description: "Run osv-scan even if no dependency files changed (GitLab manual fallback)"
+        description: "Run osv-scan even if no dependency files changed (manual fallback)"
         type: boolean
         default: false
 
-# GitLab `default: interruptible: true` -> cancel superseded PR/push runs.
-# Schedule runs are never cancelled (nightly jobs set interruptible: false
-# in GitLab, STR-77); the event is part of the group so a push can never
+# Cancel superseded PR/push runs. Schedule runs are never cancelled
+# (STR-77); the event is part of the group so a push can never
 # cancel a nightly run either.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
@@ -53,8 +52,7 @@ permissions:
   contents: read
 
 env:
-  # Same values as the GitLab `variables:` block. GRADLE_USER_HOME stays
-  # in-tree so the cache step below captures it, exactly as on GitLab.
+  # GRADLE_USER_HOME stays in-tree so the cache step below captures it.
   GRADLE_USER_HOME: ${{ github.workspace }}/.ci-gradle-home
   ANDROID_USER_HOME: ${{ github.workspace }}/../ci-home/android-home
   GRADLE_OPTS: "-Dorg.gradle.caching=true"
@@ -62,7 +60,7 @@ env:
 
 jobs:
   # ---------------------------------------------------------------------
-  # Path-filter detection (replaces GitLab per-job `changes:` rules).
+  # Path-filter detection (per-job path gating).
   # Runs on PR/dispatch only; filtered jobs treat a skipped `changes`
   # job via the !cancelled() pattern in their `if:` conditions.
   # ---------------------------------------------------------------------
@@ -128,7 +126,7 @@ jobs:
   # Repeated per Android job because Actions has no YAML anchors/extends.
   # ---------------------------------------------------------------------
 
-  # GitLab: static-analysis (stage test, extends .android-job + .gate-rules).
+  # static-analysis (stage test, extends .android-job + .gate-rules).
   # Split into detekt + lint jobs that run in PARALLEL on GitHub-hosted
   # runners; the static-analysis job below aggregates them so the required
   # status check keeps its name.
@@ -204,7 +202,7 @@ jobs:
           test "${{ needs.detekt.result }}" = "success" && test "${{ needs.lint.result }}" = "success"
 
 
-  # GitLab: unit-tests (stage test, extends .android-job + .gate-rules).
+  # unit-tests (stage test, extends .android-job + .gate-rules).
   # Split into per-area matrix legs that run in PARALLEL; the unit-tests job
   # below aggregates them so the required status check keeps its name.
   # fail-fast is off so one red leg never hides the others' results.
@@ -276,8 +274,8 @@ jobs:
           test "${{ needs.unit-test-legs.result }}" = "success"
 
 
-  # GitLab: screenshot-tests (stage test, own changes-filtered rules;
-  # manual fallback on other MRs -> workflow_dispatch + force input).
+  # screenshot-tests (stage test, own changes-filtered rules;
+  # manual fallback on other PRs -> workflow_dispatch + force input).
   # Split into per-area matrix legs that run in PARALLEL; the
   # screenshot-tests job below aggregates them (a path-gated skip counts
   # as a pass, exactly like the single job's skip did).
@@ -291,7 +289,7 @@ jobs:
         (github.event_name == 'pull_request' && needs.changes.outputs.ui == 'true') ||
         (github.event_name == 'workflow_dispatch' && inputs.force_screenshot_tests)
       ) }}
-    # GitLab's manual fallback run had allow_failure: true.
+    # The manual fallback run is non-blocking.
     continue-on-error: ${{ github.event_name == 'workflow_dispatch' }}
     strategy:
       fail-fast: false
@@ -351,9 +349,9 @@ jobs:
           esac
 
 
-  # GitLab: assemble-release (stage test; MR + main-push rules — feeds the
+  # assemble-release (stage test; PR + main-push rules — feeds the
   # deploy lanes; also runnable in a dispatch run so deploy-internal can
-  # chain after it, mirroring the GitLab manual pipeline)
+  # chain after it, mirroring the manual dispatch flow)
   # Retiered 2026-10-24 (Sean's CI philosophy): the signed release build
   # is the pipeline's longest job (~20 min) and no longer gates PRs.
   # It runs on main pushes (feeding the deploy lanes), nightly, and on
@@ -403,12 +401,12 @@ jobs:
             .keystore-signed-flag
           # .keystore-signed-flag is a dotfile: upload-artifact v4 skips
           # hidden files unless told otherwise. distribute-internal
-          # hard-fails without this flag, exactly as on GitLab.
+          # hard-fails without this flag.
           include-hidden-files: true
           if-no-files-found: ignore
           retention-days: 7
 
-  # GitLab: functions-tests (stage test, image node:24; MR changes-filtered
+  # functions-tests (stage test, image node:24; PR changes-filtered
   # + schedule)
   functions-tests:
     name: functions-tests
@@ -424,7 +422,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
-          # Equivalent of the GitLab node_modules cache keyed on the
+          # Equivalent of a node_modules cache keyed on the
           # lockfile, via the npm download cache instead (PORT-NOTES).
           cache: npm
           cache-dependency-path: functions/package-lock.json
@@ -435,8 +433,8 @@ jobs:
           npm run build
           npm test
 
-  # GitLab: solver-contract-tests (stage test, image python:3.12-slim;
-  # schedule always, MR changes-filtered, manual fallback -> force input)
+  # solver-contract-tests (stage test, image python:3.12-slim;
+  # schedule always, PR changes-filtered, manual fallback -> force input)
   solver-contract-tests:
     name: solver-contract-tests
     runs-on: ubuntu-latest
@@ -462,7 +460,7 @@ jobs:
           "$GITHUB_WORKSPACE/.tmp/contract-env/bin/pip" install --quiet -r solver-contract/tests/requirements.txt -r solver-python/requirements.txt
           "$GITHUB_WORKSPACE/.tmp/contract-env/bin/python" -m pytest solver-contract/tests/ -q
 
-  # GitLab: osv-scan (stage lint; STR-174 — SIGNAL on MRs: changes-filtered
+  # osv-scan (stage lint; STR-174 — SIGNAL on PRs: changes-filtered
   # + allow_failure, STRICT on schedule)
   # STR-277 rework: the PR job is DIFF-ONLY. It scans the PR tree and the
   # base-branch tree and fails only on (vuln, package) findings the PR
@@ -569,15 +567,15 @@ jobs:
   # allow_failure job inside this one.
 
   # ---------------------------------------------------------------------
-  # Deploy stage (main only). GitLab semantics: distribute-internal auto-
-  # runs on every main push; deploy-internal is a MANUAL job in the main
-  # pipeline; test-lab-robo runs on_success after deploy-internal.
+  # Deploy stage (main only). distribute-internal auto-runs on every
+  # main push; deploy-internal is a MANUAL job in the main run;
+  # test-lab-robo runs after deploy-internal succeeds.
   # Actions has no manual job inside a push run, so deploy-internal +
   # test-lab-robo live in workflow_dispatch runs of this same workflow:
   # dispatch on main -> assemble-release -> deploy-internal -> test-lab-robo.
   # ---------------------------------------------------------------------
 
-  # GitLab: distribute-internal (stage deploy; push pipelines on main only,
+  # distribute-internal (stage deploy; push pipelines on main only,
   # never schedule — the event split enforces this by construction here)
   distribute-internal:
     name: distribute-internal
@@ -620,7 +618,7 @@ jobs:
           path: app/build/outputs/apk/release/*.apk
           retention-days: 7
 
-  # GitLab: deploy-internal (stage deploy; manual, default branch only)
+  # deploy-internal (stage deploy; manual, default branch only)
   deploy-internal:
     name: deploy-internal
     runs-on: ubuntu-latest
@@ -695,7 +693,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-  # GitLab: test-lab-robo (stage deploy; needs deploy-internal,
+  # test-lab-robo (stage deploy; needs deploy-internal,
   # allow_failure: true)
   test-lab-robo:
     name: test-lab-robo

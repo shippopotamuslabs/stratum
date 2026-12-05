@@ -1,11 +1,9 @@
-# Composite equivalent of the GitLab `.keystore-setup` YAML anchor plus its
-# two wrappers (.keystore-bootstrap = strict, .keystore-bootstrap-optional).
+# Release keystore setup, in strict and optional variants.
 #
-# GitLab difference: KEYSTORE_BASE64 there is a File variable (a path to a
-# file holding base64 text, decoded with `base64 -d "$KEYSTORE_BASE64"`).
-# Here the secret holds the base64 text itself, so it is piped to base64 -d.
+# The KEYSTORE_BASE64 secret holds the base64 text itself, so it is
+# piped to base64 -d to reconstruct the keystore file.
 name: keystore-setup
-description: Reconstruct release signing from secrets (port of .keystore-setup)
+description: Reconstruct release signing from secrets
 
 inputs:
   keystore-base64:
@@ -53,5 +51,5 @@ runs:
           rm -f .keystore-signed-flag
         fi
         if [ "$STRICT" = "true" ]; then
-          test -f .keystore-signed-flag || (echo "Missing keystore secrets — see header of .gitlab-ci.yml" && exit 1)
+          test -f .keystore-signed-flag || (echo "Missing keystore secrets — see the header of this action" && exit 1)
         fi

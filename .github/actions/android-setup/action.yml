@@ -1,13 +1,12 @@
-# Composite equivalent of the GitLab `.android-job` before_script:
-# Java toolchain, google-services.json materialization, SDK licenses,
-# and the preview-channel platform the app compiles against.
+# Shared Android job setup: Java toolchain, google-services.json
+# materialization, SDK licenses, and the preview-channel platform the
+# app compiles against.
 #
-# Secret handling differs from GitLab on purpose: GitLab "File" variables
-# arrive as a PATH in $GOOGLE_SERVICES_JSON; a GitHub secret is the file
+# Secret handling: a GitHub secret holds the google-services.json file
 # CONTENT, passed in by the caller as an input (composite actions cannot
 # read the `secrets` context directly).
 name: android-setup
-description: Shared Android job setup (port of .android-job before_script)
+description: Shared Android job setup
 
 inputs:
   google-services-json:
@@ -32,12 +31,12 @@ runs:
       env:
         GOOGLE_SERVICES_JSON: ${{ inputs.google-services-json }}
       run: |
-        test -n "$GOOGLE_SERVICES_JSON" || (echo "Missing GOOGLE_SERVICES_JSON secret — see header of .gitlab-ci.yml" && exit 1)
+        test -n "$GOOGLE_SERVICES_JSON" || (echo "Missing GOOGLE_SERVICES_JSON secret — see the header of this action" && exit 1)
         printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
         chmod +x gradlew
 
     # GitHub-hosted runners ship the Android SDK with ANDROID_HOME set, so
-    # the GitLab shell-executor fallback ($HOME/Android/Sdk) is unnecessary;
+    # a local shell-executor fallback ($HOME/Android/Sdk) is unnecessary;
     # the license + preview-platform steps are kept verbatim.
     - name: Accept SDK licenses and install compile platform
       shell: bash
