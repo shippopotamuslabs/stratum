@@ -8,9 +8,10 @@ import { createHash } from "node:crypto";
 import { FieldValue, getFirestore } from "firebase-admin/firestore";
 import { onCall, HttpsError } from "firebase-functions/v2/https";
 import {
+  OVERRIDE_ENTITLEMENT_DOC_ID,
   PLAY_ENTITLEMENT_DOC_ID,
   entitlementDocPath,
-  isUserEntitled,
+  isEntitledFromDocs,
 } from "./assertEntitled";
 import {
   PlayPublisherError,
@@ -19,6 +20,33 @@ import {
 } from "./playPublisher";
 
 export const MAX_PURCHASE_TOKEN_LENGTH = 4096;
+/** Must match `PlayBillingDataSource.OBFUSCATED_ACCOUNT_ID_MAX_LENGTH`. */
+export const OBFUSCATED_ACCOUNT_ID_MAX_LENGTH = 64;
+export const PLAY_PURCHASE_TOKENS_COLLECTION = "playPurchaseTokens";
+
+export function expectedObfuscatedAccountId(uid: string): string {
+  return uid.slice(0, OBFUSCATED_ACCOUNT_ID_MAX_LENGTH);
+}
+
+export function purchaseTokenBindingPath(purchaseTokenHash: string): string {
+  return `${PLAY_PURCHASE_TOKENS_COLLECTION}/${purchaseTokenHash}`;
+}
+
+export function assertPlaySnapshotMatchesCaller(
+  uid: string,
+  snapshot: PlaySubscriptionSnapshot,
+): void {
+  const expected = expectedObfuscatedAccountId(uid);
+  if (snapshot.obfuscatedExternalAccountId !== undefined) {
+    if (snapshot.obfuscatedExternalAccountId !== expected) {
+      throw new HttpsError("permission-denied", "Purchase token belongs to another account.");
+    }
+    return;
+  }
+  if (snapshot.active) {
+    throw new HttpsError("permission-denied", "Purchase token is not bound to this account.");
+  }
+}
 
 export function hashPurchaseToken(purchaseToken: string): string {
   return createHash("sha256").update(purchaseToken, "utf8").digest("hex");
@@ -74,16 +102,43 @@ export function playEntitlementWriteData(
   return data;
 }
 
-export const syncPlayEntitlement = onCall(async (request) => {
-  if (!request.auth) {
-    throw new HttpsError("unauthenticated", "Sign-in required.");
-  }
-  const uid = request.auth.uid;
-  const purchaseToken = parsePurchaseToken(request.data);
+export type SyncPlayDocRef = {
+  readonly path: string;
+};
+
+export type SyncPlayDocSnapshot = {
+  exists: boolean;
+  data(): Record<string, unknown> | undefined;
+};
+
+export type SyncPlayTransaction = {
+  get(ref: SyncPlayDocRef): Promise<SyncPlayDocSnapshot>;
+  set(ref: SyncPlayDocRef, data: Record<string, unknown>): unknown;
+};
+
+export type SyncPlayFirestore = {
+  doc(path: string): SyncPlayDocRef;
+  runTransaction<T>(fn: (tx: SyncPlayTransaction) => Promise<T>): Promise<T>;
+};
+
+export type SyncPlayEntitlementDeps = {
+  verifyPurchaseToken?: (purchaseToken: string, nowMs: number) => Promise<PlaySubscriptionSnapshot>;
+  db?: SyncPlayFirestore;
+  nowMs?: () => number;
+  serverTimestamp?: () => unknown;
+};
+
+export async function syncPlayEntitlementWithDeps(
+  uid: string,
+  purchaseToken: string,
+  deps: SyncPlayEntitlementDeps = {},
+): Promise<{ entitled: boolean }> {
+  const nowMs = (deps.nowMs ?? Date.now)();
+  const verify = deps.verifyPurchaseToken ?? ((tok, now) => verifyPlayPurchaseToken(tok, now));
 
   let snapshot: PlaySubscriptionSnapshot;
   try {
-    snapshot = await verifyPlayPurchaseToken(purchaseToken);
+    snapshot = await verify(purchaseToken, nowMs);
   } catch (err) {
     if (err instanceof PlayPublisherError) {
       throw new HttpsError("failed-precondition", "Could not verify Play subscription.");
@@ -91,13 +146,71 @@ export const syncPlayEntitlement = onCall(async (request) => {
     throw err;
   }
 
-  const nowMs = Date.now();
-  const fields = playEntitlementWriteData(snapshot, hashPurchaseToken(purchaseToken), nowMs);
-  // RTDN is future; this Admin write is the current Play snapshot (no raw purchase token).
-  await getFirestore().doc(entitlementDocPath(uid, PLAY_ENTITLEMENT_DOC_ID)).set({
-    ...fields,
-    updatedAt: FieldValue.serverTimestamp(),
-  });
+  assertPlaySnapshotMatchesCaller(uid, snapshot);
 
-  return { entitled: await isUserEntitled(uid, nowMs) };
+  const tokenHash = hashPurchaseToken(purchaseToken);
+  const fields = playEntitlementWriteData(snapshot, tokenHash, nowMs);
+  const db = deps.db ?? (getFirestore() as unknown as SyncPlayFirestore);
+  const serverTimestamp = deps.serverTimestamp ?? (() => FieldValue.serverTimestamp());
+
+  const tokenRef = db.doc(purchaseTokenBindingPath(tokenHash));
+  const entitlementRef = db.doc(entitlementDocPath(uid, PLAY_ENTITLEMENT_DOC_ID));
+  const overrideRef = db.doc(entitlementDocPath(uid, OVERRIDE_ENTITLEMENT_DOC_ID));
+
+  return db.runTransaction(async (tx) => {
+    const tokenSnap = await tx.get(tokenRef);
+    const overrideSnap = await tx.get(overrideRef);
+
+    if (tokenSnap.exists) {
+      const boundUid = tokenSnap.data()?.uid;
+      if (typeof boundUid !== "string" || boundUid !== uid) {
+        throw new HttpsError(
+          "permission-denied",
+          "Purchase token is already bound to another account.",
+        );
+      }
+    }
+
+    const updatedAt = serverTimestamp();
+    tx.set(entitlementRef, {
+      ...fields,
+      updatedAt,
+    });
+
+    // Only claim or update token bindings for verified active tokens or an existing binding
+    // owned by this user; do not let unknown/404 tokens squat in playPurchaseTokens.
+    if (fields.active || tokenSnap.exists) {
+      const bindingDoc: Record<string, unknown> = {
+        uid,
+        active: fields.active,
+        updatedAt,
+      };
+      if (fields.productId) {
+        bindingDoc.productId = fields.productId;
+      }
+      if (fields.expiryTimeMillis != null) {
+        bindingDoc.expiryTimeMillis = fields.expiryTimeMillis;
+      }
+      tx.set(tokenRef, bindingDoc);
+    }
+
+    return {
+      entitled: isEntitledFromDocs(
+        {
+          override: overrideSnap.exists ? overrideSnap.data() : undefined,
+          play: fields,
+        },
+        nowMs,
+      ),
+    };
+  });
+}
+
+export const syncPlayEntitlement = onCall(async (request) => {
+  if (!request.auth) {
+    throw new HttpsError("unauthenticated", "Sign-in required.");
+  }
+  const uid = request.auth.uid;
+  const purchaseToken = parsePurchaseToken(request.data);
+  return syncPlayEntitlementWithDeps(uid, purchaseToken);
 });
