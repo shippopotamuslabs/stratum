@@ -3,6 +3,7 @@ import type { DeterministicStorage, DeterministicJobRef } from "../../import/det
 import { detectAndParseProgramTemplate } from "./formatDetector";
 import { validateProgramTemplate } from "./types";
 import type { ProgramTemplateDeterministicResult } from "./types";
+import { isOwnedProgramImportStoragePath } from "../programImportPath";
 import { assertWithinSizeLimit } from "../programTemplateLimits";
 
 export interface DeterministicProgramConvertDeps {
@@ -29,7 +30,7 @@ export async function deterministicProgramConvert(
   const jobSnap = await deps.jobRef.get();
   const jobData = jobSnap.data();
   const rawStoragePath = jobData?.rawStoragePath;
-  if (typeof rawStoragePath !== "string" || rawStoragePath.length === 0) {
+  if (!isOwnedProgramImportStoragePath(deps.uid, deps.jobId, rawStoragePath)) {
     return null;
   }
 
