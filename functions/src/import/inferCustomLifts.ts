@@ -7,6 +7,11 @@ import {
 } from "../openrouterSession";
 import { assertUserEntitled } from "../entitlement/assertEntitled";
 import {
+  CUSTOM_LIFT_INFERENCE_QUOTA,
+  admitDailyMonthlyQuota,
+} from "../quota/dailyMonthlyQuota";
+import { normalizeInferenceExerciseInputs } from "./inferenceInput";
+import {
   buildCustomLiftUserPrompt,
   CUSTOM_LIFT_INFERENCE_MAX_BATCH,
   CUSTOM_LIFT_SYSTEM_PROMPT,
@@ -30,40 +35,18 @@ export const inferCustomLifts = onCall(
     await assertUserEntitled(request.auth.uid);
 
     const data = request.data as { exercises?: InferCustomLiftsExerciseInput[] };
-    const exercises = data.exercises;
-    if (!Array.isArray(exercises) || exercises.length === 0) {
-      throw new HttpsError("invalid-argument", "exercises must be a non-empty array.");
-    }
-    if (exercises.length > CUSTOM_LIFT_INFERENCE_MAX_BATCH) {
-      throw new HttpsError(
-        "invalid-argument",
-        `At most ${CUSTOM_LIFT_INFERENCE_MAX_BATCH} exercises per request.`,
-      );
-    }
-
-    const normalized: InferCustomLiftsExerciseInput[] = [];
-    const seen = new Set<string>();
-    for (const entry of exercises) {
-      const name = typeof entry?.name === "string" ? entry.name.trim() : "";
-      const loggedSetCount =
-        typeof entry?.loggedSetCount === "number" && entry.loggedSetCount > 0
-          ? Math.floor(entry.loggedSetCount)
-          : 1;
-      if (!name || seen.has(name)) {
-        continue;
-      }
-      seen.add(name);
-      normalized.push({ name, loggedSetCount });
-    }
-    if (normalized.length === 0) {
-      throw new HttpsError("invalid-argument", "No valid exercise names provided.");
-    }
+    const normalized = normalizeInferenceExerciseInputs(
+      data.exercises,
+      CUSTOM_LIFT_INFERENCE_MAX_BATCH,
+    );
 
     const apiKey = process.env.OPENROUTER_API_KEY;
     const model = process.env.OPENROUTER_MODEL_SMALL ?? "deepseek/deepseek-v4-flash";
     if (!apiKey) {
       throw new HttpsError("failed-precondition", "OPENROUTER_API_KEY missing.");
     }
+
+    await admitDailyMonthlyQuota(request.auth.uid, CUSTOM_LIFT_INFERENCE_QUOTA);
 
     const sessionId = customLiftInferenceSessionId(request.auth.uid);
     const client = createOpenRouterClient(apiKey, sessionId);
