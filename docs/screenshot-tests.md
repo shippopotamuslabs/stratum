@@ -37,7 +37,7 @@ Diff reports land in `{module}/build/reports/screenshotTest/preview/debug/index.
 2. Review each regenerated PNG (or the HTML report) — the diff must show *only*
    your intended pixels.
 3. Commit the PNGs alongside the UI change. CI's `screenshot-tests` job fails the
-   MR on any unrecorded diff.
+   PR on any unrecorded diff.
 
 ## Adding coverage for a new screen
 

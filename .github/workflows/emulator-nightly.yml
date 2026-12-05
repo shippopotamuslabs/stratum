@@ -2,7 +2,7 @@
 #
 # Split out of ci.yml's `emulator-tests` job, the last schedule-only
 # job that was still living in ci.yml. It carried continue-on-error
-# (GitLab allow_failure semantics), so a device-test failure surfaced
+# (non-blocking semantics), so a device-test failure surfaced
 # as one soft-failed job inside a green CI run. As its own workflow
 # the tests get their own schedule, their own run entry in the
 # Actions list, their own dispatch/re-run, and a failure that reads

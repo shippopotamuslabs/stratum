@@ -1,7 +1,7 @@
 # Solver test suites — nightly on main (STR-278).
 #
 # Split out of ci.yml's `solver-tests-nightly` job. That job was
-# schedule-only and carried continue-on-error (GitLab allow_failure
+# schedule-only and carried continue-on-error (non-blocking
 # semantics), so a solver failure surfaced as one soft-failed job
 # inside a green CI run — effectively invisible. As its own workflow
 # the suites get their own schedule, their own run entry in the

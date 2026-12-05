@@ -2,15 +2,15 @@
 
 Two mechanisms keep Stratum's dependencies current and CVE-free:
 
-1. **Renovate** — automated weekly dependency-update MRs (`renovate.json`).
-2. **OSV-Scanner** — a CI job (`osv-scan` in `.gitlab-ci.yml`) that fails the
-   pipeline when a known CVE affects anything we ship.
+1. **Renovate** — automated weekly dependency-update PRs (`renovate.json`).
+2. **OSV-Scanner** — a CI job (`osv-scan` in `.github/workflows/ci.yml`) that
+   fails the pipeline when a known CVE affects anything we ship.
 
-GitLab's built-in Dependency Scanning was deliberately not used: it requires an
-Ultimate subscription, and its analyzer Docker images can't run on our
-home-server shell executor. OSV-Scanner is a static binary and runs anywhere.
+A hosted dependency-scanning service was deliberately not used as the gate:
+OSV-Scanner is a static binary, runs anywhere, and scans the exact shipped
+dependency set.
 
-## Renovate (weekly update MRs)
+## Renovate (weekly update PRs)
 
 `renovate.json` at the repo root configures everything Renovate needs. It covers:
 
@@ -24,43 +24,41 @@ home-server shell executor. OSV-Scanner is a static binary and runs anywhere.
 Behavior:
 
 - Runs **weekly, Monday mornings before 9am ET**.
-- Groups updates into a handful of MRs (AndroidX, Kotlin, Firebase/Google,
-  Dagger/Hilt, functions-npm, functions-python) instead of one MR per library.
-- **Major** version bumps are split into their own MRs so they can't sneak in
+- Groups updates into a handful of PRs (AndroidX, Kotlin, Firebase/Google,
+  Dagger/Hilt, functions-npm, functions-python) instead of one PR per library.
+- **Major** version bumps are split into their own PRs so they can't sneak in
   with routine patches. This is enforced structurally: every grouping rule
   only matches `minor`/`patch`/`pin`/`digest` update types, so a major bump
-  matches no group and Renovate opens an individual MR for it.
+  matches no group and Renovate opens an individual PR for it.
 - `minimumReleaseAge: 7 days` — a new release bakes for a week before Renovate
   proposes it, filtering out day-zero breakage.
-- MRs are labeled `type::chore` and use conventional commits
+- PRs are labeled `type::chore` and use conventional commits
   (`chore(deps): update dependency X to vY`), matching this repo's style.
-- `osvVulnerabilityAlerts: true` — Renovate also opens MRs when OSV publishes
+- `osvVulnerabilityAlerts: true` — Renovate also opens PRs when OSV publishes
   a vulnerability against a dependency we use, even outside the weekly cadence.
-- Nothing is auto-merged. Every update MR goes through the normal pipeline
+- Nothing is auto-merged. Every update PR goes through the normal pipeline
   (detekt, lint, unit tests, osv-scan) and human review.
 
 ### One-time onboarding (maintainer action)
 
 `renovate.json` alone does nothing until the Renovate bot is authorized for the
-group. Mend relaunched the hosted Renovate app for GitLab.com in July 2026; it
-installs at the **group** level:
+organization. The hosted Renovate app installs at the **organization** level:
 
 1. Log in to the [Mend Developer Platform](https://developer.mend.io) with the
-   GitLab account that owns the group.
-2. Follow the
-   [Install Mend Developer Platform for GitLab.com](https://docs.mend.io/integrations/latest/install-mend-developer-platform-for-gitlab-com)
-   guide and select the group that owns this project.
-3. Renovate opens an onboarding MR (`renovate/configure`) on each repo with a
+   GitHub account that owns the organization.
+2. Install the Mend Developer Platform app for GitHub and select the
+   organization that owns this project.
+3. Renovate opens an onboarding PR (`renovate/configure`) on each repo with a
    proposed config. This repo already ships its own `renovate.json`, so review
-   the onboarding MR and merge it — Renovate will not raise update MRs until
+   the onboarding PR and merge it — Renovate will not raise update PRs until
    onboarding is merged.
 4. After the first run, Renovate opens a "Dependency Dashboard" issue to track
    pending updates and let you trigger runs on demand.
 
 ### Weekly flow
 
-- Monday: update MRs arrive. Check the diff, confirm CI is green, merge.
-- Major-bump MRs: run the app (`:app:assembleDebug`, smoke the debug APK) —
+- Monday: update PRs arrive. Check the diff, confirm CI is green, merge.
+- Major-bump PRs: run the app (`:app:assembleDebug`, smoke the debug APK) —
   majors can change APIs.
 - Renovate rebases its branches automatically when `main` moves.
 
@@ -139,14 +137,14 @@ fresh at scan time from the resolved graph.
 
 ## Triage path for new CVEs
 
-When `osv-scan` fails or Renovate opens a vulnerability-alert MR:
+When `osv-scan` fails or Renovate opens a vulnerability-alert PR:
 
 1. **Read the finding.** The job prints a table with the CVE/OSV ID, affected
    package and version, severity, and a link. Start from the OSV entry
    (`https://osv.dev/vulnerability/<ID>`) — check severity, exploitability, and
    whether it affects how we use the library.
 2. **Prefer the fix.** If a fixed version exists, update the dependency:
-   `gradle/libs.versions.toml` for Android deps (or merge Renovate's MR —
+   `gradle/libs.versions.toml` for Android deps (or merge Renovate's PR —
    `osvVulnerabilityAlerts` usually opens one already), `functions/` for npm,
    `functions-python/requirements.txt` for Python.
 3. **Suppress deliberately, never silently.** If there is no fix yet, the CVE
@@ -168,7 +166,7 @@ When `osv-scan` fails or Renovate opens a vulnerability-alert MR:
 
 ### Baseline remediation (2026-09-20)
 
-The first scan (before this MR) found 8 vulnerabilities, all in
+The first scan (before this PR) found 8 vulnerabilities, all in
 `functions/package-lock.json`; the Android SBOM (297 packages) was clean.
 A later scan of the Python requirements (resolvable only on the home-server
 runner, not through the sandbox proxy) found 13 more, all transitive

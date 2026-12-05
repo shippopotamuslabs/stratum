@@ -18,7 +18,7 @@ dependency tree can never produce a clean-looking SBOM. An empty result
 OSV from scanning an incomplete SBOM and reporting success.
 
 The SBOM is consumed by OSV-Scanner in CI (see the ``osv-scan`` job in
-``.gitlab-ci.yml`` and ``docs/security-scanning.md``):
+``.github/workflows/ci.yml`` and ``docs/security-scanning.md``):
 
     osv-scanner scan source -L bom.cdx.json
 """
