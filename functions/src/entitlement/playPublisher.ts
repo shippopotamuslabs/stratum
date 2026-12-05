@@ -6,8 +6,8 @@
  * and View / manage orders and subscriptions. Package name is the Play applicationId
  * `com.aether.stratum`, not the Kotlin source namespace.
  *
- * RTDN (Real-time developer notifications) is not wired yet; `syncPlayEntitlement` is the
- * client-driven refresh path.
+ * RTDN notifications are processed by `handlePlayRtdn`; `syncPlayEntitlement` is the
+ * client-driven restore / post-purchase refresh path.
  */
 import { GoogleAuth } from "google-auth-library";
 

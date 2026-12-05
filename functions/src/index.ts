@@ -14,6 +14,8 @@ import { processProgramSynthesisJob } from "./program-synthesis/processProgramSy
 import { onSynthesisJobWritten } from "./program-synthesis/onSynthesisQuota";
 import { inferEquipmentIncrements } from "./incrementscan/inferEquipmentIncrements";
 import { syncPlayEntitlement } from "./entitlement/syncPlayEntitlement";
+import { handlePlayRtdn } from "./entitlement/handlePlayRtdn";
+import { reconcileExpiredPlayEntitlements } from "./entitlement/reconcileExpiredEntitlements";
 import { ingestClientLogs } from "./telemetry/ingestClientLogs";
 
 admin.initializeApp();
@@ -34,5 +36,7 @@ export {
   onSynthesisJobWritten,
   inferEquipmentIncrements,
   syncPlayEntitlement,
+  handlePlayRtdn,
+  reconcileExpiredPlayEntitlements,
   ingestClientLogs,
 };
