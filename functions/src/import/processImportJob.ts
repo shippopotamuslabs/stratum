@@ -5,6 +5,7 @@ import { createAdminToolStorage } from "./toolStorage";
 import { deterministicConvert } from "./deterministic/deterministicConvert";
 import { assessHistoryImportFeasibility } from "./feasibility/assessHistoryImportFeasibility";
 import { updateJobIfPresent } from "./safeJobUpdate";
+import { isOwnedImportStoragePath } from "./startImport";
 
 /**
  * Trigger for historical training-log import jobs.
@@ -12,7 +13,7 @@ import { updateJobIfPresent } from "./safeJobUpdate";
  * 1. Claim the job as `agent_running` so concurrent guards and heartbeats see live work.
  * 2. Deterministic parsers (Hevy / Strong / MacroFactor / Alpha Progression).
  * 3. On miss: light feasibility gate (reject empty/garbage without OpenRouter).
- * 4. On candidate: multi-turn OpenRouter agent + Python sandbox converter.
+ * 4. On candidate: multi-turn OpenRouter agent + declarative mapping spec converter.
  */
 export const processImportJob = onDocumentWritten(
   {
@@ -58,6 +59,29 @@ export const processImportJob = onDocumentWritten(
       return true;
     });
     if (!claimed) {
+      return;
+    }
+
+    // Account deletion may have cascade-removed the job after claim; also re-validate
+    // storage paths from the authoritative job doc before any Admin SDK Storage read.
+    const claimedSnap = await jobRef.get();
+    if (!claimedSnap.exists) {
+      console.info(`import job ${uid}/${jobId} gone after claim; aborting`);
+      return;
+    }
+    const claimedData = claimedSnap.data();
+    if (
+      !isOwnedImportStoragePath(uid, jobId, claimedData?.rawStoragePath, "raw") ||
+      !isOwnedImportStoragePath(uid, jobId, claimedData?.sampleStoragePath, "sample")
+    ) {
+      console.warn(`import job ${uid}/${jobId} rejected invalid storage path`);
+      await updateJobIfPresent(jobRef, {
+        status: "failed",
+        progressPhase: "failed",
+        progressMessage: "Import failed",
+        errorMessage: "Invalid upload storage path.",
+        updatedAt: FieldValue.serverTimestamp(),
+      });
       return;
     }
 

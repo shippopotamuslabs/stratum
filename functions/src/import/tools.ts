@@ -19,6 +19,7 @@ import {
   validateNormalizedHistory,
 } from "./schemas";
 import { ImportValidationError, validationErrorToolPayload } from "./importValidation";
+import { isOwnedImportStoragePath } from "./startImport";
 import { parseFallbackWeightUnit } from "./weightUnit";
 
 export interface ToolContext {
@@ -36,11 +37,33 @@ export interface ToolContext {
   ) => Promise<ConversionResult>;
 }
 
+const IGNORED_PATH_ARG_KEYS = [
+  "scriptStoragePath",
+  "specStoragePath",
+  "rawStoragePath",
+  "sampleStoragePath",
+  "inputStoragePath",
+] as const;
+
+function isValidPathSegment(segment: string): boolean {
+  return (
+    typeof segment === "string" &&
+    segment.length > 0 &&
+    !segment.includes("/") &&
+    !segment.includes("\\") &&
+    !segment.includes("..") &&
+    !segment.includes("\0")
+  );
+}
+
 /**
  * Canonical server-only Storage path for an import job's declarative mapping spec.
  * Clients have no read or write access to `/imports/{uid}/{jobId}/spec/`.
  */
 export function canonicalSpecStoragePath(uid: string, jobId: string): string {
+  if (!isValidPathSegment(uid) || !/^[A-Za-z0-9_-]+$/.test(jobId)) {
+    throw new Error("Invalid uid or jobId for spec storage path.");
+  }
   return `imports/${uid}/${jobId}/spec/mapping.json`;
 }
 
@@ -103,8 +126,12 @@ async function invokeConverter(
   ctx: ToolContext,
   spec: HistoryMappingSpec,
   inputPath: string,
+  expectedKind: "raw" | "sample",
   fallbackWeightUnit: "Lb" | "Kg",
 ): Promise<ConversionResult> {
+  if (!isOwnedImportStoragePath(ctx.uid, ctx.jobId, inputPath, expectedKind)) {
+    throw new Error(`Invalid ${expectedKind} storage path.`);
+  }
   const storage = resolveStorage(ctx);
   const inputBytes = await storage.download(inputPath);
   if (ctx.runConverter) {
@@ -127,6 +154,14 @@ export async function dispatchTool(
       progressUpdatedAt: FieldValue.serverTimestamp(),
       updatedAt: FieldValue.serverTimestamp(),
     });
+  }
+
+  for (const key of IGNORED_PATH_ARG_KEYS) {
+    if (args[key] !== undefined) {
+      console.warn(
+        `Ignored LLM-supplied ${key} argument on ${toolName} for ${ctx.uid}/${ctx.jobId}`,
+      );
+    }
   }
 
   try {
@@ -212,7 +247,7 @@ async function executeOnSample(
   }
   const sampleJob = (await ctx.jobRef.get()).data() ?? {};
   const sampleFallback = parseFallbackWeightUnit(sampleJob.fallbackWeightUnit);
-  const result = await invokeConverter(ctx, spec, ctx.sampleStoragePath, sampleFallback);
+  const result = await invokeConverter(ctx, spec, ctx.sampleStoragePath, "sample", sampleFallback);
   if (result.rowCount === 0) {
     return {
       content: formatZeroSetsError(result.diagnostics),
@@ -260,7 +295,7 @@ async function executeOnFull(
   });
 
   const fullFallback = parseFallbackWeightUnit(jobData.fallbackWeightUnit);
-  const result = await invokeConverter(ctx, spec, inputPath, fullFallback);
+  const result = await invokeConverter(ctx, spec, inputPath, "raw", fullFallback);
   if (result.rowCount === 0) {
     return {
       content: formatZeroSetsError(result.diagnostics),
@@ -275,10 +310,13 @@ async function executeOnFull(
   // Prefer full detectAndParse; fall back to Stratum envelope markers when parse
   // of history fails after match; finally try the sample path if raw is unreadable.
   const fileName = (jobData.fileName as string | undefined) ?? "";
-  const samplePath =
+  const candidateSamplePath =
     typeof jobData.sampleStoragePath === "string"
       ? jobData.sampleStoragePath
       : ctx.sampleStoragePath;
+  const samplePath = isOwnedImportStoragePath(ctx.uid, ctx.jobId, candidateSamplePath, "sample")
+    ? candidateSamplePath
+    : undefined;
   const detectedFormat = await resolveConversionFormat(storage, inputPath, samplePath, fileName);
 
   const ts = Date.now();

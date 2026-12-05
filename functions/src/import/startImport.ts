@@ -36,6 +36,16 @@ export function parseOwnedImportPath(
   storagePath: string,
   expectedKind: "raw" | "sample",
 ): string {
+  if (
+    typeof uid !== "string" ||
+    uid.length === 0 ||
+    uid.includes("/") ||
+    uid.includes("\\") ||
+    uid.includes("..") ||
+    uid.includes("\0")
+  ) {
+    throw new HttpsError("invalid-argument", "Invalid user id for storage path.");
+  }
   if (typeof storagePath !== "string" || storagePath.length === 0) {
     throw new HttpsError("invalid-argument", "Storage path is required.");
   }
@@ -96,6 +106,26 @@ export function parseOwnedImportPath(
   }
 
   return jobId;
+}
+
+/**
+ * Boolean wrapper around [parseOwnedImportPath] for processor and tool defense-in-depth checks
+ * before any Admin SDK Storage read.
+ */
+export function isOwnedImportStoragePath(
+  uid: string,
+  jobId: string,
+  storagePath: unknown,
+  expectedKind: "raw" | "sample",
+): storagePath is string {
+  if (typeof storagePath !== "string" || typeof jobId !== "string" || !/^[A-Za-z0-9_-]+$/.test(jobId)) {
+    return false;
+  }
+  try {
+    return parseOwnedImportPath(uid, storagePath, expectedKind) === jobId;
+  } catch {
+    return false;
+  }
 }
 
 /**
