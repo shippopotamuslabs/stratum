@@ -1,1 +1,1 @@
-Folding and unfolding now keeps your place in the workout. The lift list holds its scroll position in both directions, so the lift you were on stays on screen.
+Security and reliability release. Imports, program generation, and subscription sync run with stronger server-side checks: verified uploads, enforced quotas, and tighter account binding. Your data stays yours, and large or malformed files get refused before processing.
