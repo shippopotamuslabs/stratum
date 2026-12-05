@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { Workbook } from "exceljs-community";
 import {
   executeMappingSpec,
+  formatZeroSetsError,
   MAX_MAPPING_SPEC_BYTES,
   parseFlexibleDate,
   renderSampleForAgent,
@@ -249,5 +250,150 @@ describe("executeMappingSpec — JSON", () => {
     const history = validateNormalizedHistory(JSON.parse(res.outputJson), "Lb");
     assert.equal(history.sets[0]?.weightAmount, 80);
     assert.equal(history.sets[0]?.weightUnit, "Kg");
+  });
+});
+
+describe("executeMappingSpec — diagnostics & actionable errors", () => {
+  it("throws missing column error with headerRowIndex, delimiter, and available headers", async () => {
+    const csv = "Date;Exercise Name;Weight;Reps\n2025-01-01;Squat;100;5\n";
+    await assert.rejects(
+      () =>
+        executeMappingSpec(
+          {
+            kind: "tabular",
+            columns: { exercise: "Movement", date: "Workout Date", reps: "Reps" },
+          },
+          Buffer.from(csv, "utf8"),
+          "Lb",
+        ),
+      (err: Error) => {
+        assert.match(err.message, /headerRowIndex 0/);
+        assert.match(err.message, /delimiter=";"/);
+        assert.match(err.message, /"Movement"/);
+        assert.match(err.message, /"Workout Date"/);
+        assert.match(err.message, /Available headers: \["Date", "Exercise Name", "Weight", "Reps"\]/);
+        return true;
+      },
+    );
+  });
+
+  it("throws when headerRowIndex is out of range", async () => {
+    const csv = "Date,Exercise,Reps\n2025-01-01,Squat,5\n";
+    await assert.rejects(
+      () =>
+        executeMappingSpec(
+          {
+            kind: "tabular",
+            headerRowIndex: 5,
+            columns: { exercise: "Exercise", date: "Date", reps: "Reps" },
+          },
+          Buffer.from(csv, "utf8"),
+          "Lb",
+        ),
+      /headerRowIndex 5 is out of range; file has 2 non-empty row\(s\)/,
+    );
+  });
+
+  it("throws when XLSX sheetName does not exist and lists available worksheets", async () => {
+    const wb = new Workbook();
+    const sheet = wb.addWorksheet("Training Log");
+    sheet.addRow(["Date", "Exercise", "Reps"]);
+    sheet.addRow(["2025-01-01", "Squat", 5]);
+    const xlsxBytes = Buffer.from(await wb.xlsx.writeBuffer());
+
+    await assert.rejects(
+      () =>
+        executeMappingSpec(
+          {
+            kind: "tabular",
+            sheetName: "WrongSheet",
+            columns: { exercise: "Exercise", date: "Date", reps: "Reps" },
+          },
+          xlsxBytes,
+          "Lb",
+        ),
+      /Worksheet "WrongSheet" not found\. Available worksheets: \["Training Log"\]/,
+    );
+  });
+
+  it("records droppedCounts, sample failing values, and availableHeaders in tabular mode", async () => {
+    const csv = [
+      "Date,Exercise,Weight,Reps,Type",
+      "2025-01-01,Squat,225,5,Working",
+      "not-a-date,Squat,225,5,Working",
+      "2025-01-01,Squat,225,0,Working",
+      "2025-01-01,Squat,abc,5,Working",
+      "2025-01-01,Squat,135,5,Warmup",
+      "2025-01-01,NOTE,135,5,Note",
+      "2025-01-01,,135,5,Working",
+    ].join("\n");
+    const res = await executeMappingSpec(
+      {
+        kind: "tabular",
+        columns: { exercise: "Exercise", date: "Date", weight: "Weight", reps: "Reps", setType: "Type" },
+        skipRowRules: [{ column: "Type", match: "equals", values: ["Note"] }],
+      },
+      Buffer.from(csv, "utf8"),
+      "Lb",
+    );
+    assert.equal(res.rowCount, 1);
+    assert.equal(res.diagnostics?.totalRowsScanned, 7);
+    assert.deepEqual(res.diagnostics?.droppedCounts, {
+      skippedByRule: 1,
+      warmup: 1,
+      missingExercise: 1,
+      invalidReps: 1,
+      invalidDate: 1,
+      invalidWeight: 1,
+      missingSessionDate: 0,
+    });
+    assert.deepEqual(res.diagnostics?.samples.invalidDate, ["not-a-date"]);
+    assert.deepEqual(res.diagnostics?.samples.invalidReps, ["0"]);
+    assert.deepEqual(res.diagnostics?.samples.invalidWeight, ["abc"]);
+    assert.deepEqual(res.diagnostics?.availableHeaders, ["Date", "Exercise", "Weight", "Reps", "Type"]);
+  });
+
+  it("records diagnostics and top-level keys hint in JSON mode", async () => {
+    const badRootJson = JSON.stringify({ workoutEntries: [{ lift: "Squat" }] });
+    await assert.rejects(
+      () =>
+        executeMappingSpec(
+          {
+            kind: "json",
+            rowsPath: "rows",
+            setFields: { exercise: "lift", date: "dt", reps: "reps" },
+          },
+          Buffer.from(badRootJson, "utf8"),
+          "Lb",
+        ),
+      /rowsPath "rows" did not resolve to an array\. Available top-level keys: \["workoutEntries"\]/,
+    );
+
+    const droppedJson = JSON.stringify({
+      rows: [
+        { lift: "Bench", dt: "bad-date", wt: "bad-wt", reps: 5 },
+        { lift: "Bench", dt: "2025-01-01", wt: "135", reps: "oops" },
+      ],
+    });
+    const res = await executeMappingSpec(
+      {
+        kind: "json",
+        rowsPath: "rows",
+        setFields: { exercise: "lift", date: "dt", weight: "wt", reps: "reps" },
+      },
+      Buffer.from(droppedJson, "utf8"),
+      "Lb",
+    );
+    assert.equal(res.rowCount, 0);
+    assert.equal(res.diagnostics?.droppedCounts.invalidDate, 1);
+    assert.equal(res.diagnostics?.droppedCounts.invalidReps, 1);
+    assert.deepEqual(res.diagnostics?.samples.invalidDate, ["bad-date"]);
+    assert.deepEqual(res.diagnostics?.samples.invalidReps, ["oops"]);
+    assert.deepEqual(res.diagnostics?.availableKeys, ["lift", "dt", "wt", "reps"]);
+
+    const formatted = formatZeroSetsError(res.diagnostics);
+    assert.match(formatted, /0 sets across 2 scanned row\(s\)/);
+    assert.match(formatted, /invalidDate=1 \(e\.g\. "bad-date"\)/);
+    assert.match(formatted, /Available keys: \["lift", "dt", "wt", "reps"\]/);
   });
 });

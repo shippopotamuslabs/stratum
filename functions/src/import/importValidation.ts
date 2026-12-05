@@ -90,6 +90,6 @@ export function validationErrorToolPayload(violations: string[]): string {
     validationErrors: violations.slice(0, MAX_VIOLATIONS_REPORTED),
     totalViolations: violations.length,
     hint:
-      "Update the converter script so every set satisfies these rules, then run execute_on_sample before execute_on_full.",
+      "Update the mapping spec so every set satisfies these rules, then run execute_on_sample before execute_on_full.",
   });
 }

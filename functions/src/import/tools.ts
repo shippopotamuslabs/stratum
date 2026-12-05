@@ -4,7 +4,9 @@ import { matchesStratumLogExport } from "./deterministic/stratumLogParser";
 import { limitSamplePreview } from "./sliceExport";
 import {
   executeMappingSpec,
+  formatZeroSetsError,
   validateMappingSpec,
+  type ConversionDiagnostics,
   type ConversionResult,
   type HistoryMappingSpec,
 } from "./mappingConverter";
@@ -183,6 +185,20 @@ async function writeConversionSpec(
   };
 }
 
+function hasDroppedRows(diagnostics: ConversionDiagnostics | undefined): boolean {
+  if (!diagnostics) return false;
+  const dc = diagnostics.droppedCounts;
+  return (
+    dc.skippedByRule > 0 ||
+    dc.warmup > 0 ||
+    dc.missingExercise > 0 ||
+    dc.invalidReps > 0 ||
+    dc.invalidDate > 0 ||
+    dc.invalidWeight > 0 ||
+    dc.missingSessionDate > 0
+  );
+}
+
 async function executeOnSample(
   ctx: ToolContext,
 ): Promise<{ content: string; isError: boolean; conversionUpdated: boolean }> {
@@ -197,6 +213,13 @@ async function executeOnSample(
   const sampleJob = (await ctx.jobRef.get()).data() ?? {};
   const sampleFallback = parseFallbackWeightUnit(sampleJob.fallbackWeightUnit);
   const result = await invokeConverter(ctx, spec, ctx.sampleStoragePath, sampleFallback);
+  if (result.rowCount === 0) {
+    return {
+      content: formatZeroSetsError(result.diagnostics),
+      isError: true,
+      conversionUpdated: false,
+    };
+  }
   const preview = limitSamplePreview(result.outputJson);
   validateNormalizedHistory(JSON.parse(result.outputJson), sampleFallback);
   await ctx.jobRef.update({
@@ -208,6 +231,7 @@ async function executeOnSample(
       preview,
       rowCount: result.rowCount,
       sessionCount: result.sessionCount,
+      ...(hasDroppedRows(result.diagnostics) ? { diagnostics: result.diagnostics } : {}),
     }),
     isError: false,
     conversionUpdated: false,
@@ -237,6 +261,13 @@ async function executeOnFull(
 
   const fullFallback = parseFallbackWeightUnit(jobData.fallbackWeightUnit);
   const result = await invokeConverter(ctx, spec, inputPath, fullFallback);
+  if (result.rowCount === 0) {
+    return {
+      content: formatZeroSetsError(result.diagnostics),
+      isError: true,
+      conversionUpdated: false,
+    };
+  }
   const normalized = validateNormalizedHistory(JSON.parse(result.outputJson), fullFallback);
 
   // Stamp format on latestConversion so the client can enable preserveStableIds

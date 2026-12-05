@@ -78,6 +78,7 @@ export function conversionSuccess(overrides: Partial<ConversionResult> = {}): Co
     outputJson,
     rowCount: overrides.rowCount ?? (parsed.sets?.length ?? 0),
     sessionCount: overrides.sessionCount ?? (parsed.sessions?.length ?? 0),
+    ...(overrides.diagnostics ? { diagnostics: overrides.diagnostics } : {}),
   };
 }
 

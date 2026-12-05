@@ -1,6 +1,10 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { collectImportViolations, ImportValidationError } from "./importValidation";
+import {
+  collectImportViolations,
+  ImportValidationError,
+  validationErrorToolPayload,
+} from "./importValidation";
 import { validateNormalizedHistory } from "./schemas";
 import { VALID_NORMALIZED } from "./testFixtures";
 
@@ -69,5 +73,11 @@ describe("validateNormalizedHistory business rules", () => {
         }),
       ImportValidationError,
     );
+  });
+
+  it("validationErrorToolPayload hints at mapping spec", () => {
+    const payload = JSON.parse(validationErrorToolPayload(["bad set"])) as { hint: string };
+    assert.match(payload.hint, /mapping spec/i);
+    assert.doesNotMatch(payload.hint, /converter script/i);
   });
 });
