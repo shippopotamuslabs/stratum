@@ -4,54 +4,17 @@ import {
   parsePlayRtdnPayload,
   processPlayRtdnWithDeps,
 } from "./handlePlayRtdn";
-import { reconcileExpiredPlayEntitlementsWithDeps } from "./reconcileExpiredEntitlements";
 import {
   hashPurchaseToken,
   purchaseTokenBindingPath,
-  type SyncPlayDocRef,
-  type SyncPlayFirestore,
-  type SyncPlayTransaction,
 } from "./syncPlayEntitlement";
+import { createInMemorySyncDb } from "./inMemorySyncDb";
 import { entitlementDocPath } from "./assertEntitled";
 import { PLAY_PACKAGE_NAME, PlayPublisherError } from "./playPublisher";
 
 const NOW = Date.parse("2026-08-14T20:00:00.000Z");
 const FUTURE = Date.parse("2026-12-01T00:00:00.000Z");
 const PAST = Date.parse("2026-01-01T00:00:00.000Z");
-
-function createInMemorySyncDb(
-  initial: Record<string, Record<string, unknown>> = {},
-): { db: SyncPlayFirestore; docs: Map<string, Record<string, unknown>> } {
-  const docs = new Map<string, Record<string, unknown>>(
-    Object.entries(initial).map(([k, v]) => [k, { ...v }]),
-  );
-  const db: SyncPlayFirestore = {
-    doc(path: string): SyncPlayDocRef {
-      return { path };
-    },
-    async runTransaction<T>(fn: (tx: SyncPlayTransaction) => Promise<T>): Promise<T> {
-      const staged = new Map<string, Record<string, unknown>>();
-      const tx: SyncPlayTransaction = {
-        async get(ref: SyncPlayDocRef) {
-          const data = staged.get(ref.path) ?? docs.get(ref.path);
-          return {
-            exists: data !== undefined,
-            data: () => (data ? { ...data } : undefined),
-          };
-        },
-        set(ref: SyncPlayDocRef, data: Record<string, unknown>) {
-          staged.set(ref.path, { ...data });
-        },
-      };
-      const result = await fn(tx);
-      for (const [k, v] of staged.entries()) {
-        docs.set(k, v);
-      }
-      return result;
-    },
-  };
-  return { db, docs };
-}
 
 function b64Json(obj: unknown): string {
   return Buffer.from(JSON.stringify(obj), "utf8").toString("base64");
@@ -201,48 +164,45 @@ describe("processPlayRtdnWithDeps", () => {
     assert.deepEqual(res, { handled: false, reason: "unknown-token" });
     assert.equal(docs.size, 0);
   });
-});
 
-describe("reconcileExpiredPlayEntitlementsWithDeps", () => {
-  it("deactivates expired bindings and matching entitlement docs while skipping renewed ones", async () => {
+  it("ignores a stale RTDN for a superseded token instead of clobbering the newer entitlement", async () => {
+    const oldToken = "tok-old";
+    const oldHash = hashPurchaseToken(oldToken);
     const { db, docs } = createInMemorySyncDb({
-      [purchaseTokenBindingPath("hash-expired")]: {
+      [purchaseTokenBindingPath(oldHash)]: {
         uid: "uid-1",
         active: true,
-        expiryTimeMillis: PAST,
+        expiryTimeMillis: FUTURE,
       },
       [entitlementDocPath("uid-1", "play")]: {
         active: true,
-        purchaseTokenHash: "hash-expired",
-        expiryTimeMillis: PAST,
-      },
-      [purchaseTokenBindingPath("hash-renewed-elsewhere")]: {
-        uid: "uid-2",
-        active: true,
-        expiryTimeMillis: PAST,
-      },
-      [entitlementDocPath("uid-2", "play")]: {
-        active: true,
-        purchaseTokenHash: "hash-newer",
+        purchaseTokenHash: "hash-of-newer-token",
         expiryTimeMillis: FUTURE,
       },
     });
 
-    const result = await reconcileExpiredPlayEntitlementsWithDeps({
-      db,
-      nowMs: () => NOW,
-      serverTimestamp: () => "TS",
-      findExpiredActiveBindings: async () => [
-        { tokenHash: "hash-expired", uid: "uid-1", expiryTimeMillis: PAST },
-        { tokenHash: "hash-renewed-elsewhere", uid: "uid-2", expiryTimeMillis: PAST },
-      ],
-    });
+    const res = await processPlayRtdnWithDeps(
+      { packageName: PLAY_PACKAGE_NAME, purchaseToken: oldToken, notificationType: 12 },
+      {
+        db,
+        nowMs: () => NOW,
+        serverTimestamp: () => "TS",
+        verifyPurchaseToken: async () => ({
+          active: false,
+          productId: "stratum_membership",
+          expiryTimeMillis: PAST,
+          obfuscatedExternalAccountId: "uid-1",
+        }),
+      },
+    );
 
-    assert.deepEqual(result, { checked: 2, deactivated: 2 });
-    assert.equal(docs.get(purchaseTokenBindingPath("hash-expired"))?.active, false);
-    assert.equal(docs.get(entitlementDocPath("uid-1", "play"))?.active, false);
-    assert.equal(docs.get(purchaseTokenBindingPath("hash-renewed-elsewhere"))?.active, false);
-    // uid-2 has a newer active purchaseTokenHash, so its entitlement remains active.
-    assert.equal(docs.get(entitlementDocPath("uid-2", "play"))?.active, true);
+    assert.deepEqual(res, { handled: false, reason: "stale-token" });
+    // Neither the entitlement nor the old token's binding doc was rewritten.
+    assert.equal(docs.get(entitlementDocPath("uid-1", "play"))?.active, true);
+    assert.equal(
+      docs.get(entitlementDocPath("uid-1", "play"))?.purchaseTokenHash,
+      "hash-of-newer-token",
+    );
+    assert.equal(docs.get(purchaseTokenBindingPath(oldHash))?.active, true);
   });
 });

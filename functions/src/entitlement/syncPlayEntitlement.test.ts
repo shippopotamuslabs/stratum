@@ -11,10 +11,8 @@ import {
   playEntitlementWriteData,
   purchaseTokenBindingPath,
   syncPlayEntitlementWithDeps,
-  type SyncPlayDocRef,
-  type SyncPlayFirestore,
-  type SyncPlayTransaction,
 } from "./syncPlayEntitlement";
+import { createInMemorySyncDb } from "./inMemorySyncDb";
 import { entitlementDocPath, isEntitledFromDocs } from "./assertEntitled";
 import { PlayPublisherError } from "./playPublisher";
 
@@ -120,40 +118,6 @@ describe("playEntitlementWriteData", () => {
   });
 });
 
-function createFakeSyncFirestore(
-  initial: Record<string, Record<string, unknown>> = {},
-): { db: SyncPlayFirestore; docs: Map<string, Record<string, unknown>> } {
-  const docs = new Map<string, Record<string, unknown>>(
-    Object.entries(initial).map(([k, v]) => [k, { ...v }]),
-  );
-  const db: SyncPlayFirestore = {
-    doc(path: string): SyncPlayDocRef {
-      return { path };
-    },
-    async runTransaction<T>(fn: (tx: SyncPlayTransaction) => Promise<T>): Promise<T> {
-      const staged = new Map<string, Record<string, unknown>>();
-      const tx: SyncPlayTransaction = {
-        async get(ref: SyncPlayDocRef) {
-          const data = staged.get(ref.path) ?? docs.get(ref.path);
-          return {
-            exists: data !== undefined,
-            data: () => (data ? { ...data } : undefined),
-          };
-        },
-        set(ref: SyncPlayDocRef, data: Record<string, unknown>) {
-          staged.set(ref.path, { ...data });
-        },
-      };
-      const result = await fn(tx);
-      for (const [k, v] of staged.entries()) {
-        docs.set(k, v);
-      }
-      return result;
-    },
-  };
-  return { db, docs };
-}
-
 describe("assertPlaySnapshotMatchesCaller", () => {
   it("accepts exact uid and 64-char truncated uid matches", () => {
     assertPlaySnapshotMatchesCaller("uid-1", {
@@ -207,7 +171,7 @@ describe("assertPlaySnapshotMatchesCaller", () => {
 
 describe("syncPlayEntitlementWithDeps", () => {
   it("binds purchaseTokenHash to caller uid and writes entitlement", async () => {
-    const { db, docs } = createFakeSyncFirestore();
+    const { db, docs } = createInMemorySyncDb();
     const token = "tok-owned";
     const res = await syncPlayEntitlementWithDeps("uid-1", token, {
       db,
@@ -242,7 +206,7 @@ describe("syncPlayEntitlementWithDeps", () => {
   it("rejects replay onto another uid even if obfuscatedExternalAccountId check were not triggered", async () => {
     const token = "tok-shared";
     const hash = hashPurchaseToken(token);
-    const { db, docs } = createFakeSyncFirestore({
+    const { db, docs } = createInMemorySyncDb({
       [purchaseTokenBindingPath(hash)]: { uid: "uid-1", active: true },
     });
 
@@ -270,7 +234,7 @@ describe("syncPlayEntitlementWithDeps", () => {
   });
 
   it("blocks replay onto a new uid after the original user deletes their users/{uid} subtree", async () => {
-    const { db, docs } = createFakeSyncFirestore();
+    const { db, docs } = createInMemorySyncDb();
     const token = "tok-reused-after-delete";
     const hash = hashPurchaseToken(token);
 
@@ -314,7 +278,7 @@ describe("syncPlayEntitlementWithDeps", () => {
   it("allows same uid to re-sync and update binding from active to expired", async () => {
     const token = "tok-renew";
     const hash = hashPurchaseToken(token);
-    const { db, docs } = createFakeSyncFirestore({
+    const { db, docs } = createInMemorySyncDb({
       [purchaseTokenBindingPath(hash)]: { uid: "uid-1", active: true },
     });
 
@@ -337,7 +301,7 @@ describe("syncPlayEntitlementWithDeps", () => {
   it("does not squat playPurchaseTokens for unknown/404 inactive tokens", async () => {
     const token = "tok-404";
     const hash = hashPurchaseToken(token);
-    const { db, docs } = createFakeSyncFirestore();
+    const { db, docs } = createInMemorySyncDb();
 
     const res = await syncPlayEntitlementWithDeps("uid-1", token, {
       db,
@@ -353,7 +317,7 @@ describe("syncPlayEntitlementWithDeps", () => {
   it("rejects 404/inactive sync when token hash is already bound to another uid", async () => {
     const token = "tok-bound-to-victim";
     const hash = hashPurchaseToken(token);
-    const { db, docs } = createFakeSyncFirestore({
+    const { db, docs } = createInMemorySyncDb({
       [purchaseTokenBindingPath(hash)]: { uid: "victim", active: true },
     });
 
@@ -374,7 +338,7 @@ describe("syncPlayEntitlementWithDeps", () => {
   });
 
   it("maps PlayPublisherError to failed-precondition", async () => {
-    const { db } = createFakeSyncFirestore();
+    const { db } = createInMemorySyncDb();
     await assert.rejects(
       () =>
         syncPlayEntitlementWithDeps("uid-1", "tok", {

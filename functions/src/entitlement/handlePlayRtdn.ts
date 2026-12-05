@@ -18,11 +18,17 @@ import {
   type SyncPlayFirestore,
   expectedObfuscatedAccountId,
   hashPurchaseToken,
+  playBindingWriteData,
   playEntitlementWriteData,
   purchaseTokenBindingPath,
 } from "./syncPlayEntitlement";
 
 export const PLAY_RTDN_TOPIC = "play-billing-rtdn";
+
+/** A purchase token counts only when it is a non-empty string. */
+function extractPurchaseToken(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim().length > 0 ? value : undefined;
+}
 
 export type PlayRtdnNotification = {
   packageName: string;
@@ -65,10 +71,7 @@ export function parsePlayRtdnPayload(raw: unknown): PlayRtdnNotification | null 
   const sub = rec.subscriptionNotification;
   if (sub && typeof sub === "object") {
     const subRec = sub as Record<string, unknown>;
-    const token =
-      typeof subRec.purchaseToken === "string" && subRec.purchaseToken.trim().length > 0
-        ? subRec.purchaseToken
-        : undefined;
+    const token = extractPurchaseToken(subRec.purchaseToken);
     const notificationType =
       typeof subRec.notificationType === "number" ? subRec.notificationType : undefined;
     if (token) {
@@ -79,10 +82,7 @@ export function parsePlayRtdnPayload(raw: unknown): PlayRtdnNotification | null 
   const voided = rec.voidedPurchaseNotification;
   if (voided && typeof voided === "object") {
     const voidedRec = voided as Record<string, unknown>;
-    const token =
-      typeof voidedRec.purchaseToken === "string" && voidedRec.purchaseToken.trim().length > 0
-        ? voidedRec.purchaseToken
-        : undefined;
+    const token = extractPurchaseToken(voidedRec.purchaseToken);
     if (token) {
       return { packageName: PLAY_PACKAGE_NAME, purchaseToken: token, isVoided: true };
     }
@@ -100,7 +100,7 @@ export type ProcessPlayRtdnDeps = {
 
 export type ProcessPlayRtdnResult = {
   handled: boolean;
-  reason: "ignored" | "unknown-token" | "owner-changed" | "updated";
+  reason: "ignored" | "unknown-token" | "owner-changed" | "stale-token" | "updated";
   active?: boolean;
 };
 
@@ -159,25 +159,23 @@ export async function processPlayRtdnWithDeps(
       return { handled: false, reason: "owner-changed" as const };
     }
 
-    const updatedAt = serverTimestamp();
     const entitlementRef = db.doc(entitlementDocPath(boundUid, PLAY_ENTITLEMENT_DOC_ID));
+    const entitlementSnap = await tx.get(entitlementRef);
+    // A stale RTDN for a superseded token must not clobber the entitlement a newer
+    // token wrote. Only write when the stored hash is missing (legacy doc) or equal.
+    const storedHash = entitlementSnap.exists
+      ? entitlementSnap.data()?.purchaseTokenHash
+      : undefined;
+    if (typeof storedHash === "string" && storedHash !== tokenHash) {
+      return { handled: false, reason: "stale-token" as const };
+    }
+
+    const updatedAt = serverTimestamp();
     tx.set(entitlementRef, {
       ...fields,
       updatedAt,
     });
-
-    const bindingDoc: Record<string, unknown> = {
-      uid: boundUid,
-      active: fields.active,
-      updatedAt,
-    };
-    if (fields.productId) {
-      bindingDoc.productId = fields.productId;
-    }
-    if (fields.expiryTimeMillis != null) {
-      bindingDoc.expiryTimeMillis = fields.expiryTimeMillis;
-    }
-    tx.set(tokenRef, bindingDoc);
+    tx.set(tokenRef, playBindingWriteData(boundUid, fields, updatedAt));
 
     return { handled: true, reason: "updated" as const, active: fields.active };
   });
