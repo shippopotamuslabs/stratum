@@ -79,6 +79,7 @@ dependencies {
     ksp(libs.kotlin.metadata.jvm)
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.room.ktx)
+    implementation(libs.sqlcipher.android)
     ksp(libs.androidx.room.compiler)
     implementation(libs.androidx.datastore)
     implementation(libs.androidx.work.runtime.ktx)
