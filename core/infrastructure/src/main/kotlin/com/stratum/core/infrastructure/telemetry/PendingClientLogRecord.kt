@@ -57,8 +57,11 @@ object PendingClientLogRecordSerializer : Serializer<PendingClientLogRecord> {
     }
 }
 
+/** Backing file name for [PendingClientLogRecord] under `files/datastore/`; backup rules exclude it (STR-351). */
+const val PENDING_CLIENT_LOG_FILE_NAME = "pending_client_logs.json"
+
 internal val Context.pendingClientLogDataStore by dataStore(
-    fileName = "pending_client_logs.json",
+    fileName = PENDING_CLIENT_LOG_FILE_NAME,
     serializer = PendingClientLogRecordSerializer,
 )
 
