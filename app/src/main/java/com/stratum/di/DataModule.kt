@@ -3,6 +3,8 @@ package com.stratum.di
 import android.content.Context
 import androidx.room.Room
 import com.stratum.core.infrastructure.db.EquipmentDao
+import com.stratum.core.infrastructure.db.EncryptedDatabasePreparer
+import com.stratum.core.infrastructure.db.openHelperFactory
 import com.stratum.core.infrastructure.db.GymPreferenceDao
 import com.stratum.core.infrastructure.db.IncrementTierDao
 import com.stratum.core.infrastructure.db.LiftDao
@@ -151,10 +153,24 @@ object DatabaseModule {
         // Manual migrations (v4→v5, v7→v8, v8→v9, v9→v10) are registered centrally via
         // withProductionMigrations so DatabaseMigrationChainTest guards the same list.
         // Destructive fallback remains for unrecoverable paths (missing migration, identity skew).
-        val database = Room.databaseBuilder(context, StratumDatabase::class.java, StratumDatabase.DATABASE_NAME)
+        val builder = Room.databaseBuilder(context, StratumDatabase::class.java, StratumDatabase.DATABASE_NAME)
             .withProductionMigrations()
             .fallbackToDestructiveMigration(dropAllTables = true)
-            .build()
+        // STR-351: encrypt the database at rest. Preparation converts a plaintext
+        // file in place and resets a foreign (restored/transferred) encrypted file;
+        // on Unavailable the database opens exactly as it did before STR-351 and
+        // preparation retries on the next launch.
+        when (val preparation = EncryptedDatabasePreparer.forInstall(context).prepare()) {
+            is EncryptedDatabasePreparer.Result.Ready ->
+                builder.openHelperFactory(preparation.openHelperFactory())
+            is EncryptedDatabasePreparer.Result.Unavailable ->
+                loggingPort.error(
+                    "DatabaseEncryption",
+                    "Encryption preparation failed; opening unencrypted: ${preparation.cause.message}",
+                    preparation.cause,
+                )
+        }
+        val database = builder.build()
         // Never call DAOs from RoomDatabase.Callback.onCreate — Room holds the DB lock during
         // init and DAO work there deadlocks (white screen on startup). Seed asynchronously once
         // the database is fully open; idempotent upserts make re-runs safe.
