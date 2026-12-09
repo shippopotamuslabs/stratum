@@ -45,8 +45,11 @@ object WorkoutOverlayRecordSerializer : Serializer<WorkoutOverlayRecord> {
     }
 }
 
+/** Backing file name for the workout overlay record under `files/datastore/`; backup rules exclude it (STR-351). */
+const val WORKOUT_OVERLAY_FILE_NAME = "workout_overlay.json"
+
 /** Session-scoped typed DataStore delegate. One file, `workout_overlay.json`. */
 internal val Context.workoutOverlayDataStore by dataStore(
-    fileName = "workout_overlay.json",
+    fileName = WORKOUT_OVERLAY_FILE_NAME,
     serializer = WorkoutOverlayRecordSerializer,
 )

@@ -4,7 +4,20 @@
    See https://developer.android.com/guide/topics/data/autobackup for details.
 
    STR-206: exclude datastore/cloud_sync_prefs.json — rationale on CloudSyncPrefsRecord (core/data sync).
+   STR-351: exclude datastore/workout_overlay.json (live workout state, incl.
+   logged set values) and datastore/pending_client_logs.json (queued client log
+   payloads). Sensitive DataStore content stays out of the backup set, matching
+   the Room database's new encryption at rest. The database itself is excluded
+   outright (domain="database": stratum.db plus its -journal/-wal/-shm
+   sidecars): its per-install key never leaves the device, so a restored copy
+   could never be decrypted — ciphertext in the backup set is dead weight.
 -->
 <full-backup-content>
     <exclude domain="file" path="datastore/cloud_sync_prefs.json" />
+    <exclude domain="file" path="datastore/workout_overlay.json" />
+    <exclude domain="file" path="datastore/pending_client_logs.json" />
+    <exclude domain="database" path="stratum.db" />
+    <exclude domain="database" path="stratum.db-journal" />
+    <exclude domain="database" path="stratum.db-wal" />
+    <exclude domain="database" path="stratum.db-shm" />
 </full-backup-content>
