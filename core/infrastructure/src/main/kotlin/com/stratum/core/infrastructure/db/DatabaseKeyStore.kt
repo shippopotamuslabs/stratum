@@ -2,10 +2,14 @@ package com.stratum.core.infrastructure.db
 
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import java.io.File
+import java.io.IOException
 import java.security.KeyStore
 import java.security.SecureRandom
+import java.security.UnrecoverableKeyException
+import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -23,9 +27,13 @@ import javax.crypto.spec.GCMParameterSpec
  * foreign by [EncryptedDatabasePreparer]; that is the accepted STR-351 cost (signed-in
  * users restore from cloud sync instead).
  *
- * If the wrapped blob can no longer be unwrapped (Keystore key invalidated or wiped),
- * the blob is discarded and a fresh passphrase is generated; the caller detects the
- * now-foreign database through its open probe and resets it.
+ * If the wrapped blob is proven unusable — its authentication tag fails, the
+ * wrapping key is unrecoverable or permanently invalidated, or the blob is
+ * truncated — it is replaced with a fresh passphrase, but only after the
+ * replacement wrap succeeds; the caller then detects the now-foreign database
+ * through its open probe and resets it. Transient failures (a locked or busy
+ * Keystore, provider or I/O errors) propagate with the blob untouched, so the
+ * next launch can retry against the original passphrase.
  */
 class DatabaseKeyStore(
     private val wrappedKeyFile: File,
@@ -38,18 +46,43 @@ class DatabaseKeyStore(
             if (wrapped.size > GCM_IV_BYTES) {
                 try {
                     return unwrap(wrapped)
-                } catch (ignored: Exception) {
-                    // Key lost or blob corrupt: fall through and mint a replacement.
-                    // The database encrypted under the old passphrase reads as foreign
-                    // to the preparer's probe and is reset there.
-                    wrappedKeyFile.delete()
+                } catch (error: Exception) {
+                    // Only a proven-unusable blob (authentication failure, an
+                    // unrecoverable or permanently invalidated wrapping key) is
+                    // replaced below; every other failure — including anything
+                    // the wrappingKey lambda throws — propagates with the blob
+                    // untouched so a transient Keystore failure cannot destroy
+                    // the only copy of the passphrase.
+                    if (!isProvenUnusable(error)) throw error
                 }
             }
         }
         val passphrase = generatePassphrase()
-        wrappedKeyFile.parentFile?.mkdirs()
-        wrappedKeyFile.writeBytes(wrap(passphrase))
+        // Wrap first so a failed wrap leaves any existing blob byte-identical.
+        val wrapped = wrap(passphrase)
+        persistWrapped(wrapped)
         return passphrase
+    }
+
+    private fun isProvenUnusable(error: Exception): Boolean =
+        error is AEADBadTagException ||
+            error is UnrecoverableKeyException ||
+            error is KeyPermanentlyInvalidatedException
+
+    private fun persistWrapped(wrapped: ByteArray) {
+        val directory = wrappedKeyFile.parentFile
+        directory?.mkdirs()
+        val tempFile =
+            if (directory != null) {
+                File(directory, wrappedKeyFile.name + WRAPPED_TEMP_SUFFIX)
+            } else {
+                File(wrappedKeyFile.name + WRAPPED_TEMP_SUFFIX)
+            }
+        tempFile.writeBytes(wrapped)
+        if (!tempFile.renameTo(wrappedKeyFile)) {
+            tempFile.delete()
+            throw IOException("Failed to persist wrapped database key")
+        }
     }
 
     private fun generatePassphrase(): ByteArray {
@@ -90,6 +123,7 @@ class DatabaseKeyStore(
         private const val ANDROID_KEYSTORE = "AndroidKeyStore"
         private const val WRAPPING_KEY_ALIAS = "stratum.db.keywrap"
         private const val WRAPPED_KEY_FILE_NAME = "stratum_db_key.wrapped"
+        private const val WRAPPED_TEMP_SUFFIX = ".tmp"
 
         /** Production store for this install: Keystore wrapping key + no-backup blob. */
         fun forInstall(context: Context): DatabaseKeyStore =

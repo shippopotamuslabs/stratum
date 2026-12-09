@@ -3,6 +3,7 @@ package com.stratum.core.infrastructure.db
 import java.io.File
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
+import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -30,8 +31,10 @@ class EncryptedDatabasePreparerTest {
     private var probeResult = true
     private var probeCalls = 0
 
-    private fun preparer(): EncryptedDatabasePreparer {
-        val keyStore = DatabaseKeyStore(File(tempDir, "key.wrapped")) { wrappingKey }
+    private fun preparer(
+        wrappingKeyProvider: () -> SecretKey = { wrappingKey },
+    ): EncryptedDatabasePreparer {
+        val keyStore = DatabaseKeyStore(File(tempDir, "key.wrapped"), wrappingKeyProvider)
         val converter = PlaintextDatabaseConverter { _, passphrase ->
             convertFailure?.let { throw it }
             convertCalls += passphrase
@@ -120,6 +123,25 @@ class EncryptedDatabasePreparerTest {
         assertTrue(result is EncryptedDatabasePreparer.Result.Ready)
         assertEquals(1, probeCalls)
         assertFalse(databaseFile.exists())
+    }
+
+    @Test
+    @DisplayName("encrypted database with a transient keystore failure is preserved untouched")
+    fun encryptedTransientKeystoreFailurePreservesFile() {
+        DatabaseKeyStore(File(tempDir, "key.wrapped")) { wrappingKey }.loadOrCreatePassphrase()
+        writeEncrypted()
+        val bytesBefore = databaseFile.readBytes()
+        val result =
+            preparer { throw IllegalStateException("keystore busy") }.prepare()
+        assertTrue(result is EncryptedDatabasePreparer.Result.Unavailable)
+        assertEquals(
+            "keystore busy",
+            (result as EncryptedDatabasePreparer.Result.Unavailable).cause.message,
+        )
+        assertEquals(0, probeCalls)
+        assertTrue(convertCalls.isEmpty())
+        assertTrue(databaseFile.exists())
+        assertArrayEquals(bytesBefore, databaseFile.readBytes())
     }
 
     @Test

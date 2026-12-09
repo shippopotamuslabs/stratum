@@ -58,9 +58,9 @@ class SqlCipherDatabaseProbe : EncryptedDatabaseProbe {
  *   restored database as untrusted.
  *
  * Any failure degrades to [Result.Unavailable] — the caller opens the database
- * exactly as it did before STR-351 and preparation retries on the next launch —
- * except for an encrypted file left unusable by the failure itself, which is
- * reset as foreign rather than crashing every subsequent open.
+ * exactly as it did before STR-351 and preparation retries on the next launch.
+ * Every failure preserves all files untouched; the foreign reset above happens
+ * only when the probe cannot open the file under this install's passphrase.
  */
 class EncryptedDatabasePreparer(
     private val databaseFile: File,
@@ -80,7 +80,7 @@ class EncryptedDatabasePreparer(
         try {
             prepareDatabase()
         } catch (error: Exception) {
-            recoverFromFailure(error)
+            Result.Unavailable(error)
         }
 
     private fun prepareDatabase(): Result {
@@ -102,18 +102,6 @@ class EncryptedDatabasePreparer(
                     Result.Ready(passphrase)
                 }
             }
-        }
-    }
-
-    private fun recoverFromFailure(error: Exception): Result {
-        if (databaseFileState(databaseFile) != DatabaseFileState.ENCRYPTED) {
-            return Result.Unavailable(error)
-        }
-        deleteDatabaseFiles(databaseFile)
-        return try {
-            Result.Ready(keyStore.loadOrCreatePassphrase())
-        } catch (retryError: Exception) {
-            Result.Unavailable(retryError)
         }
     }
 
