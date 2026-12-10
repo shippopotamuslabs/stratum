@@ -86,15 +86,24 @@ jobs:
           timeout 90 "$ANDROID_HOME/emulator/emulator" -avd ci -no-window -gpu swiftshader_indirect -no-audio -no-snapshot -no-boot-anim -partition-size 2048 > /tmp/emu-probe.log 2>&1 || true
           if grep -q "FATAL" /tmp/emu-probe.log; then echo "EMULATOR FATAL:"; grep "FATAL" /tmp/emu-probe.log | head -3; exit 1; fi
           "$ANDROID_HOME/emulator/emulator" -avd ci -no-window -gpu swiftshader_indirect -no-audio -no-snapshot -no-boot-anim -partition-size 2048 &
-          timeout 1200 bash -c 'adb wait-for-device; while [[ -z $(adb shell getprop sys.boot_completed | tr -d "\r") ]]; do sleep 5; done'
-          # Capture logcat before exiting either way: a crashed
-          # instrumentation process leaves its stack trace only in the
-          # device log, which dies with this step's emulator. The
-          # captured status is re-raised after the dump so the job
-          # still fails on a test failure.
+          # Neither the boot wait nor the test run may abort the step
+          # before the log dump below (bash -e would skip it), so both
+          # statuses are captured and re-raised after the dump.
+          BOOT_EXIT=0
+          timeout 1200 bash -c 'adb wait-for-device; while [[ -z $(adb shell getprop sys.boot_completed | tr -d "\r") ]]; do sleep 5; done' || BOOT_EXIT=$?
           TEST_EXIT=0
-          ./gradlew :app:connectedDebugAndroidTest :core:infrastructure:connectedDebugAndroidTest || TEST_EXIT=$?
-          adb logcat -d -v threadtime > emulator-logcat.txt || true
+          if [ "$BOOT_EXIT" -eq 0 ]; then
+            ./gradlew :app:connectedDebugAndroidTest :core:infrastructure:connectedDebugAndroidTest || TEST_EXIT=$?
+          fi
+          # A crashed instrumentation process leaves its stack trace
+          # only in the device log, which dies with this step's
+          # emulator. Dump only the crash buffer and AndroidRuntime
+          # errors: the full log also carries the App Check debug
+          # secret, which must never land in a retained artifact.
+          { adb logcat -d -b crash -v threadtime; adb logcat -d -v threadtime 'AndroidRuntime:E' '*:S'; } > emulator-logcat.txt || true
+          # Keep the dump only when something actually failed.
+          if [ "$BOOT_EXIT" -eq 0 ] && [ "$TEST_EXIT" -eq 0 ]; then rm -f emulator-logcat.txt; fi
+          if [ "$BOOT_EXIT" -ne 0 ]; then exit $BOOT_EXIT; fi
           exit $TEST_EXIT
       - name: Publish test results
         if: always()
