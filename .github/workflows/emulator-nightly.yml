@@ -87,7 +87,15 @@ jobs:
           if grep -q "FATAL" /tmp/emu-probe.log; then echo "EMULATOR FATAL:"; grep "FATAL" /tmp/emu-probe.log | head -3; exit 1; fi
           "$ANDROID_HOME/emulator/emulator" -avd ci -no-window -gpu swiftshader_indirect -no-audio -no-snapshot -no-boot-anim -partition-size 2048 &
           timeout 1200 bash -c 'adb wait-for-device; while [[ -z $(adb shell getprop sys.boot_completed | tr -d "\r") ]]; do sleep 5; done'
-          ./gradlew :app:connectedDebugAndroidTest :core:infrastructure:connectedDebugAndroidTest
+          # Capture logcat before exiting either way: a crashed
+          # instrumentation process leaves its stack trace only in the
+          # device log, which dies with this step's emulator. The
+          # captured status is re-raised after the dump so the job
+          # still fails on a test failure.
+          TEST_EXIT=0
+          ./gradlew :app:connectedDebugAndroidTest :core:infrastructure:connectedDebugAndroidTest || TEST_EXIT=$?
+          adb logcat -d -v threadtime > emulator-logcat.txt || true
+          exit $TEST_EXIT
       - name: Publish test results
         if: always()
         uses: mikepenz/action-junit-report@v5
@@ -101,5 +109,6 @@ jobs:
           path: |
             **/build/reports/androidTests/
             **/build/outputs/androidTest-results/
+            emulator-logcat.txt
           if-no-files-found: ignore
           retention-days: 14
