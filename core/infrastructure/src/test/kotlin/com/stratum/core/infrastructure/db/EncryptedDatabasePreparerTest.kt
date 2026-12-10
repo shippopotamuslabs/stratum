@@ -33,6 +33,7 @@ class EncryptedDatabasePreparerTest {
 
     private fun preparer(
         wrappingKeyProvider: () -> SecretKey = { wrappingKey },
+        nativeLibraryLoader: () -> Unit = {},
     ): EncryptedDatabasePreparer {
         val keyStore = DatabaseKeyStore(File(tempDir, "key.wrapped"), wrappingKeyProvider)
         val converter = PlaintextDatabaseConverter { _, passphrase ->
@@ -43,7 +44,7 @@ class EncryptedDatabasePreparerTest {
             probeCalls++
             probeResult
         }
-        return EncryptedDatabasePreparer(databaseFile, keyStore, converter, probe)
+        return EncryptedDatabasePreparer(databaseFile, keyStore, converter, probe, nativeLibraryLoader)
     }
 
     private fun writePlaintext() {
@@ -142,6 +143,35 @@ class EncryptedDatabasePreparerTest {
         assertTrue(convertCalls.isEmpty())
         assertTrue(databaseFile.exists())
         assertArrayEquals(bytesBefore, databaseFile.readBytes())
+    }
+
+    @Test
+    @DisplayName("native library load failure reports Unavailable and leaves the file untouched")
+    fun nativeLibraryLoadFailure() {
+        writeEncrypted()
+        val bytesBefore = databaseFile.readBytes()
+        val result =
+            preparer(nativeLibraryLoader = { throw UnsatisfiedLinkError("no sqlcipher") }).prepare()
+        assertTrue(result is EncryptedDatabasePreparer.Result.Unavailable)
+        assertEquals(
+            "no sqlcipher",
+            (result as EncryptedDatabasePreparer.Result.Unavailable).cause.message,
+        )
+        assertEquals(0, probeCalls)
+        assertTrue(convertCalls.isEmpty())
+        assertTrue(databaseFile.exists())
+        assertArrayEquals(bytesBefore, databaseFile.readBytes())
+    }
+
+    @Test
+    @DisplayName("fatal JVM errors from the native library load are not swallowed")
+    fun nativeLibraryFatalErrorPropagates() {
+        val fatal = OutOfMemoryError("boom")
+        val thrown =
+            org.junit.jupiter.api.Assertions.assertThrows(OutOfMemoryError::class.java) {
+                preparer(nativeLibraryLoader = { throw fatal }).prepare()
+            }
+        assertEquals(fatal, thrown)
     }
 
     @Test
