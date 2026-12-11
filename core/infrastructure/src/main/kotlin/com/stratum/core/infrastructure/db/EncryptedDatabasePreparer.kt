@@ -6,7 +6,11 @@ import java.io.File
 import net.zetetic.database.sqlcipher.SQLiteDatabase
 import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
 
-/** Room open-helper factory that opens the database under this result's passphrase. */
+/**
+ * Room open-helper factory that opens the database under this result's passphrase.
+ * A [EncryptedDatabasePreparer.Result.Ready] only exists after `prepare()` has
+ * loaded the SQLCipher native library, so no load is repeated here.
+ */
 fun EncryptedDatabasePreparer.Result.Ready.openHelperFactory(): SupportSQLiteOpenHelper.Factory =
     SupportOpenHelperFactory(passphrase)
 
@@ -15,7 +19,14 @@ fun interface EncryptedDatabaseProbe {
     fun canOpen(databaseFile: File, passphrase: ByteArray): Boolean
 }
 
-/** SQLCipher probe: a wrong key fails the first read with `file is not a database`. */
+/**
+ * SQLCipher probe: a wrong key fails the first read with `file is not a database`.
+ * The native library is already loaded by the time the preparer consults this
+ * probe; if it somehow were not, the resulting LinkageError is deliberately not
+ * caught here — it must never read as "this passphrase cannot open the file",
+ * the verdict that deletes the database as foreign. It propagates to prepare(),
+ * which degrades to Unavailable with the file untouched.
+ */
 class SqlCipherDatabaseProbe : EncryptedDatabaseProbe {
     override fun canOpen(databaseFile: File, passphrase: ByteArray): Boolean =
         try {
@@ -67,19 +78,31 @@ class EncryptedDatabasePreparer(
     private val keyStore: DatabaseKeyStore,
     private val converter: PlaintextDatabaseConverter,
     private val probe: EncryptedDatabaseProbe,
+    private val nativeLibraryLoader: () -> Unit,
 ) {
     sealed interface Result {
         /** Open Room with SQLCipher and this passphrase. */
         class Ready(val passphrase: ByteArray) : Result
 
         /** Encryption could not be prepared; open without it and retry next launch. */
-        class Unavailable(val cause: Exception) : Result
+        class Unavailable(val cause: Throwable) : Result
     }
 
     fun prepare(): Result =
         try {
+            // The single SQLCipher native-library load for the whole flow: every
+            // later touchpoint (converter, probe, Room open) runs under prepare().
+            // The production preparer injects the real load; JVM unit tests inject
+            // a fake, where no native library exists to load.
+            nativeLibraryLoader()
             prepareDatabase()
         } catch (error: Exception) {
+            Result.Unavailable(error)
+        } catch (error: LinkageError) {
+            // A missing or unloadable native library surfaces as an Error, not an
+            // Exception; it degrades like any other preparation failure. Fatal
+            // JVM errors (VirtualMachineError, ThreadDeath) are not caught and
+            // still terminate the process.
             Result.Unavailable(error)
         }
 
@@ -134,6 +157,7 @@ class EncryptedDatabasePreparer(
                 keyStore = DatabaseKeyStore.forInstall(context),
                 converter = SqlCipherPlaintextConverter(),
                 probe = SqlCipherDatabaseProbe(),
+                nativeLibraryLoader = SqlCipherLibrary::ensureLoaded,
             )
     }
 }
