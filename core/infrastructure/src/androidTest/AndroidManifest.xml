@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Device tests for this module never use Firebase, but the module's
+     Firebase dependencies merge FirebaseInitProvider into the test app.
+     That provider runs at test-process startup and tries to build the
+     default FirebaseApp from google-services values, which exist only in
+     the real app (this module does not apply the google-services
+     plugin). The provider throws during installation, the process dies
+     before the runner executes any test, and the run reports a single
+     synthetic "Process crashed". Remove the provider from the test app
+     so the device tests can start. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <application>
+        <provider
+            android:name="com.google.firebase.provider.FirebaseInitProvider"
+            android:authorities="${applicationId}.firebaseinitprovider"
+            tools:node="remove" />
+    </application>
+
+</manifest>
