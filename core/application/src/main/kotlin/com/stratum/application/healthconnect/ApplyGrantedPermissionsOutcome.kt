@@ -9,7 +9,7 @@ import com.stratum.application.diagnostics.OperationalDiagnostic
  * write itself failing (its diagnostics ride the branch, drained once at the
  * presentation boundary).
  *
- * Placement note (CODE_STYLE_GOSPEL §11): this type is owned by the application
+ * Placement note (contracts/gospel/engineering/failures.md): this type is owned by the application
  * layer, not the domain. The degradation it records is detected in use-case
  * coordination — a grant-set query failing after the permission sheet closes — not in
  * domain math, so the domain stays free of this operational concern. Diagnostics are

@@ -6,23 +6,22 @@ Golden reference implementations live in `golden-test-examples/` (Now in Android
 
 Never modify this file without an explicit **"Contract Waiver"** from the user.
 
-**Canon:** The shared Shippopotamus testing standards live in
-`contracts/gospel/TESTING-GOSPEL.md` (gospels submodule). This contract
-adopts them for shared standards; the Stratum text below governs wherever it
-differs or adds Stratum specifics. Canon pointers: the test pyramid is
-`TESTING-GOSPEL.md` §1 and the level-escalation decision test is
-`TESTING-GOSPEL.md` §2. The Android-specific rules formerly at §§1–5 of the
-renamed gospel are re-homed at `TESTING-GOSPEL.md` §6: §6.1 core principles,
-§6.2 technical stack, §6.3 patterns (§6.3.1 ViewModel, §6.3.2 fakes over
-mocks, §6.3.3 awaiting fire-and-forget persistence), §6.4 golden test
-references, and §6.5 implementation mandate (§6.5.1 self-check).
+**Canon:** The shared Shippopotamus testing standards live in the gospels
+submodule: behavioral evidence and the level-escalation decision in
+`contracts/gospel/engineering/testing.md`, the Android rules (core principles,
+technical stack, patterns — ViewModel, fakes over mocks, awaiting fire-and-forget
+persistence — golden test references, implementation mandate and self-check) in
+`contracts/gospel/android/testing.md`. This contract adopts them for shared
+standards; the Stratum text below governs wherever it differs or adds Stratum
+specifics.
 
 ---
 
 ## 1. Core Principles (ALWAYS / NEVER)
 
-The core principles are canon: see `contracts/gospel/TESTING-GOSPEL.md` §6.1
-(core principles, ALWAYS/NEVER) and §4 (test doubles rules).
+The core principles are canon: see `contracts/gospel/android/testing.md`
+(core principles, ALWAYS/NEVER) and `contracts/gospel/engineering/testing.md`
+(test doubles rules).
 
 Stratum names preserved for code and Detekt citations of this section:
 `com.stratum.core.testing.MainDispatcherRule` (in `:core:testing`), and the
@@ -34,7 +33,7 @@ are application `*Port` interfaces, and reusable fakes live in `:core:testing`.
 
 ## 2. Technical Stack
 
-The technical stack is canon: see `contracts/gospel/TESTING-GOSPEL.md` §6.2.
+The technical stack is canon: see `contracts/gospel/android/testing.md`.
 Stratum's module-by-module instantiation follows.
 
 ### Test pyramid by module
@@ -118,7 +117,7 @@ then `advanceUntilIdle()`.
 
 ### 3.4 Self-check (anti reward-hacking)
 
-See `contracts/gospel/TESTING-GOSPEL.md` §6.5.1 (self-check, anti reward-hacking).
+See `contracts/gospel/android/testing.md` (self-check, anti reward-hacking).
 
 ---
 
@@ -142,8 +141,8 @@ never copy-paste imports from NIA into production modules.
 
 ## 5. Implementation Mandate
 
-The implementation mandate is canon: see `contracts/gospel/TESTING-GOSPEL.md`
-§6.5 and `contracts/gospel/CODE-STYLE-GOSPEL.md` §8.1 (test coverage discipline).
+The implementation mandate is canon: see `contracts/gospel/android/testing.md`
+(implementation mandate and test coverage discipline).
 
 Stratum-local enforcement: run the narrowest test task during iteration, e.g.
 `./gradlew :core:domain:test --tests "*LogSetUseCaseTest*"`, then

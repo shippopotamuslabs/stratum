@@ -23,7 +23,7 @@ Program generation runs a CP-SAT solver on a server. The solver picks the slots,
 
 Dependencies point inward. `:core:domain` holds the models and the rules: aggregates, value types, domain services, and engines. `:core:application` holds the use cases and the outbound ports they call. Domain decides whether; application decides when. Feature modules call use cases from `:core:application` and render models from `:core:domain`. Room entities hold storage shape and carry no rules. ViewModels map domain models to screen state.
 
-Read contracts/gospel/ARCHITECTURE-GOSPEL.md for the binding Clean Architecture canon and contracts/ARCHITECTURE.md for Stratum's module graph. Read AGENTS.md before you write code in this repo.
+Read contracts/gospel/AGENTS.md (the gospels router) for the binding Clean Architecture canon — engineering/principles.md and android/architecture.md — and contracts/ARCHITECTURE.md for Stratum's module graph. Read AGENTS.md before you write code in this repo.
 
 ### Modules
 
@@ -374,11 +374,11 @@ Manual dispatch inputs can force screenshot tests, solver contract tests, or an 
 
 ## Docs and contracts
 
-- AGENTS.md: repo rules for agents, commands, workflow. Canon: contracts/gospel/*.md (pinned submodule - ARCHITECTURE-GOSPEL, CODE-STYLE-GOSPEL, TESTING-GOSPEL, COMPOSE-GOSPEL, PALETTE, PALETTE-LIGHT, BUTTON-SHAPE-GOSPEL, GLASS-BARS-GOSPEL, WUMBO-GOSPEL).
-- contracts/ARCHITECTURE.md: Stratum module graph, package layout, Gradle conventions (canon pointers to ARCHITECTURE-GOSPEL.md).
-- contracts/CODE_STYLE_RULES.md: Stratum error handling and enforcement (canon: CODE-STYLE-GOSPEL.md).
+- AGENTS.md: repo rules for agents, commands, workflow. Canon: the pinned gospels submodule — start at contracts/gospel/AGENTS.md (task router); routed files live under contracts/gospel/engineering/, android/, and design/, plus kotlin.md and rust.md.
+- contracts/ARCHITECTURE.md: Stratum module graph, package layout, Gradle conventions (canon pointers to engineering/principles.md and android/architecture.md).
+- contracts/CODE_STYLE_RULES.md: Stratum error handling and enforcement (canon: kotlin.md, engineering/failures.md).
 - contracts/UI_DESIGN.md: Stratum themes, Stratum* components, Detekt UI rules, gospel adoption register and Neo Brutalist carve-out (canon pointers at §§11-12).
-- contracts/UNIT_TESTING.md: Stratum test stack, worked examples, golden references (canon: TESTING-GOSPEL.md §6).
+- contracts/UNIT_TESTING.md: Stratum test stack, worked examples, golden references (canon: android/testing.md, engineering/testing.md).
 - contracts/DATA_LAYER_RULES.md: Stratum Room and persistence rules (legacy filename; no gospel equivalent).
 - `docs/synthesis-architecture.md`: how synthesis fits together, with a migration note at the top.
 - `docs/callable-function-versioning.md`: Callable Function version rules.

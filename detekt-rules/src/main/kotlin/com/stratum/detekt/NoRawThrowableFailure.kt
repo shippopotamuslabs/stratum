@@ -16,7 +16,7 @@ import org.jetbrains.kotlin.psi.psiUtil.containingClass
 import org.jetbrains.kotlin.psi.psiUtil.getParentOfType
 
 /**
- * STR-243 gate (CODE-STYLE-GOSPEL §11 / ARCHITECTURE-GOSPEL §8): no domain or
+ * STR-243 gate (contracts/gospel/engineering/failures.md): no domain or
  * application use-case / port signature may return a failure whose payload is a
  * raw Throwable. Producers return per-area sealed outcome types instead.
  *

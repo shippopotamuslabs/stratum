@@ -9,7 +9,7 @@ import com.stratum.domain.training.identity.TrainingSessionId
  * never fails the caller — a failure degrades to empty proposals and rides
  * along as [diagnostics].
  *
- * Placement note (CODE-STYLE-GOSPEL §11): this type is owned by the application
+ * Placement note (contracts/gospel/engineering/failures.md): this type is owned by the application
  * layer, not the domain. The degradation it records is detected in use-case
  * coordination — a repository/flow read failing while analyzing a session —
  * not in domain math, so the domain stays free of this operational concern.

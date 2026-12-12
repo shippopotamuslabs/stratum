@@ -20,7 +20,10 @@ import com.stratum.core.ui.theme.rememberGlassHazeState
 import dev.chrisbanes.haze.HazeInput
 import dev.chrisbanes.haze.blur.hazeBlur
 
-/** Gospel hairline: the glazed top bar’s permanent lower edge, border-default at 40% (§12.8). */
+/**
+ * Gospel hairline: the glazed top bar's permanent lower edge — the canon
+ * border-default role at 40%, drawn with Stratum's borderSubtle token (§12.8).
+ */
 private const val GLASS_HAIRLINE_ALPHA = 0.4f
 
 /**

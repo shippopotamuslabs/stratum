@@ -10,12 +10,14 @@ Read before generating or restyling any UI. Enforced by Detekt rule set `stratum
 Pair with `AGENTS.md` for architecture and validation commands.
 
 **§11–§12 are pointer sections to the Shippopotamus gospels** in
-`contracts/gospel/` — the Color Palette Gospel and the Android Jetpack Compose
-Gospel (declared canonical by Sean, 2026-10-19, for Bloviate, Stratum, Enclave,
-and all future Shippopotamus products), plus the Button Shape Gospel (declared
-canonical by Sean, 2026-10-20; pointer at §12.7, added under his Contract Waiver
-for that edit) and the Glass Bars Gospel (Haze 2.0; declared canonical by Sean,
-2026-10-20; pointer at §12.8 under the same waiver). They govern all UI work.
+`contracts/gospel/` — since Gospels v2 the canon lives in routed files selected
+by the router at `contracts/gospel/AGENTS.md`: colors in
+`contracts/gospel/design/colors.md`, Compose in
+`contracts/gospel/android/compose.md` and `contracts/gospel/design/identity.md`,
+glass in `contracts/gospel/android/glass.md` (declared canonical by Sean,
+2026-10-19 and 2026-10-20, for Bloviate, Stratum, Enclave, and all future
+Shippopotamus products; button shape pointer at §12.7 and glass pointer at
+§12.8, both added under his Contract Waiver for those edits). They govern all UI work.
 Where §§1–10 conflict with §§11–12, the gospels win. The STR-137 conflict
 register was **ratified by Sean on 2026-10-19**, executed in STR-138, and the STR-139
 gospel-alignment program (STR-141–STR-148, STR-175, STR-179) brought the shipped app to
@@ -300,12 +302,14 @@ Where any mockup/image disagrees with the gospel text, THE GOSPEL TEXT WINS.
 
 ### 11.1 Why (empirical basis)
 
-See `contracts/gospel/PALETTE.md` — "Why (empirical basis, Sean's decree)".
+See `contracts/gospel/design/colors.md` — the semantic color table and its
+contrast rulings carry the empirical basis (Sean's decree).
 
 ### 11.2 Tokens
 
-See `contracts/gospel/PALETTE.md` — "Tokens" (background layers, borders / dividers,
-text layers, indigo accent family, semantic colors, mobile extras).
+See `contracts/gospel/design/colors.md` — the semantic color table (background
+layers, borders / dividers, text layers, indigo accent family, semantic colors,
+for both modes).
 
 ### 11.3 Adoption status in Stratum — RATIFIED (Sean, 2026-10-19; executed in STR-138)
 
@@ -349,7 +353,8 @@ consumed by `StratumTonalSpec`):
 ### 11.4 Light Palette Gospel — Official Light Theme (canonical, in the gospels submodule)
 
 Ratified by Sean, 2026-10-19 (companion to §11). The light theme canon lives in
-`contracts/gospel/PALETTE-LIGHT.md` — same token names as §11.2, re-derived for light.
+the Light column of `contracts/gospel/design/colors.md` — same token names as
+§11.2, re-derived for light.
 
 **Stratum adoption (Tonal light spec):** `surfaceBase` = bg-base, `surfaceRaised` =
 surface-1, `surfaceInset` = surface-2, `surfaceSunken` = bg-subtle, `borderStrong` =
@@ -362,32 +367,32 @@ text-primary / text-secondary, `accent` / `accentMuted` = accent-base / accent-d
 
 Declared canonical by Sean, 2026-10-19. Material 3 + M3 Expressive (Android 16 QPR1).
 Canonical for BLOVIATE / STRATUM / ENCLAVE. Companion: §11 (colors). The compose canon
-lives in `contracts/gospel/COMPOSE-GOSPEL.md`; button shape (§12.7) in
-`contracts/gospel/BUTTON-SHAPE-GOSPEL.md`; glass bars (§12.8) in
-`contracts/gospel/GLASS-BARS-GOSPEL.md`.
+lives in `contracts/gospel/android/compose.md` with design foundations in
+`contracts/gospel/design/identity.md`; button shape (§12.7) in those two files;
+glass bars (§12.8) in `contracts/gospel/android/glass.md`.
 
 ### 12.1 Why
 
-See `contracts/gospel/COMPOSE-GOSPEL.md` — "Why".
+See `contracts/gospel/design/identity.md`.
 
 ### 12.2 Foundation
 
-See `contracts/gospel/COMPOSE-GOSPEL.md` — "Foundation" (spacing & layout, shapes,
-typography, elevation).
+See `contracts/gospel/android/compose.md` (spacing & layout, shapes, typography,
+elevation) and `contracts/gospel/design/identity.md`.
 
 ### 12.3 Component specs (defaults)
 
-See `contracts/gospel/COMPOSE-GOSPEL.md` — "Component specs (defaults)". Stratum's
+See `contracts/gospel/android/compose.md` — "Component defaults". Stratum's
 own theme architecture (§2) and component API (§4) stay local and govern Stratum
 components.
 
 ### 12.4 Theme.kt shape (canonical sketch)
 
-See `contracts/gospel/COMPOSE-GOSPEL.md` — "Theme.kt shape".
+See `contracts/gospel/android/compose.md`.
 
 ### 12.5 Accessibility & motion (non-negotiable)
 
-See `contracts/gospel/COMPOSE-GOSPEL.md` — "Accessibility & motion (non-negotiable)".
+See `contracts/gospel/android/compose.md` — "Accessibility & motion (non-negotiable)".
 
 ### 12.6 Adoption status in Stratum — RATIFIED (Sean, 2026-10-19; implemented STR-138 through STR-147)
 
@@ -425,7 +430,8 @@ See `contracts/gospel/COMPOSE-GOSPEL.md` — "Accessibility & motion (non-negoti
 
 Declared canonical by Sean, 2026-10-20, for Bloviate / Stratum / Enclave and all future
 Shippopotamus apps. The button shape canon lives in
-`contracts/gospel/BUTTON-SHAPE-GOSPEL.md`. This section governs button shape
+`contracts/gospel/design/identity.md` and `contracts/gospel/android/compose.md`.
+This section governs button shape
 specifically and supersedes §12.2/§12.3 wherever they disagree on button shape or
 button press morph.
 
@@ -446,9 +452,16 @@ are wired in `ShippopotamusButtonShapes.kt`.
 
 Declared canonical by Sean, 2026-10-20, for Bloviate / Stratum / Enclave and all future
 Shippopotamus apps. Uses **Haze 2.0** (Chris Banes); Android 15+ edge-to-edge enforced.
-The glass bars canon lives in `contracts/gospel/GLASS-BARS-GOSPEL.md`. This section
+The glass bars canon lives in `contracts/gospel/android/glass.md`. This section
 governs bars, sheets, and overlay glass for new work and supersedes §12.3 wherever
 they disagree on those surfaces.
+
+**Token naming (canon role → Stratum token):** the canon names color roles;
+Stratum's theme tokens carry them under Stratum names. The top-bar hairline is
+the canon **border-default** role at 40% (`android/glass.md`); Stratum draws it
+with the `borderSubtle` token, which carries the border-default value (#2A2E39
+in dark — the same mapping recorded for the light spec in §11.4). The name
+differs, the role and value are canon's; no visual change is implied.
 
 **Stratum local notes**
 
