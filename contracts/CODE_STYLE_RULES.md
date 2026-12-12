@@ -5,11 +5,14 @@ Binding conventions for Kotlin, Gradle, and cross-layer patterns. Read alongside
 
 Never modify this file without an explicit **"Contract Waiver"** from the user.
 
-**Canon:** The shared Shippopotamus code style standards live in
-`contracts/gospel/CODE-STYLE-GOSPEL.md` (gospels submodule). This contract adopts
-them for shared standards; the Stratum text below governs wherever it differs or
-adds Stratum specifics. General style is the gospel; this file carries Stratum
-examples and enforcement only (see CODE-STYLE-GOSPEL.md §Local material).
+**Canon:** The shared Shippopotamus code style standards live in the gospels
+submodule — Kotlin style in `contracts/gospel/kotlin.md`, failure handling in
+`contracts/gospel/engineering/failures.md`, Compose mechanics in
+`contracts/gospel/android/compose.md` (router: `contracts/gospel/AGENTS.md`).
+This contract adopts them for shared standards; the Stratum text below governs
+wherever it differs or adds Stratum specifics. General style is the gospel; this
+file carries Stratum examples and enforcement only (local contracts supply the
+Stratum specifics — see the router in `contracts/gospel/AGENTS.md`).
 
 ---
 
@@ -59,7 +62,7 @@ with `strings.xml`.
 
 ### Partial success: diagnostics as values
 
-Canon: `contracts/gospel/CODE-STYLE-GOSPEL.md` §10 (Partial Success: Diagnostics as Values). In Stratum terms: a computation that degrades without failing returns typed diagnostics on its outcome inside the use case's `Result`; the boundary drains them through its `DiagnosticDrain` wiring, each exactly once; diagnostics never reach the UI. (Contract Waiver for this section and the anti-pattern below: granted by Sean, 2026-10-30, STR-251; canon ratified by his merge of gospels PR #9.)
+Canon: `contracts/gospel/engineering/failures.md` (partial success: diagnostics as values). In Stratum terms: a computation that degrades without failing returns typed diagnostics on its outcome inside the use case's `Result`; the boundary drains them through its `DiagnosticDrain` wiring, each exactly once; diagnostics never reach the UI. (Contract Waiver for this section and the anti-pattern below: granted by Sean, 2026-10-30, STR-251; canon ratified by his merge of gospels PR #9.)
 
 **Reference implementation (STR-250).** `ProgressionDiagnostic` (`:core:domain`, `workout/progression/ProgressionDiagnostic.kt`): `BaselineSkipped` records the lift, the slot, the offending history input, and which load-math step lost its baseline. `GenerateProgressionSnapshotUseCase` (`:core:application`) collects diagnostics through the computation and returns them on `ProgressionSnapshotOutcome` inside its `Result`. `LiveWorkoutSessionRuntime.logProgressionDiagnostics` (`:feature:workout`) drains them through the session's `DiagnosticDrain` wiring. `ProgressionZeroLoadHistoryTest` asserts the diagnostics as values.
 

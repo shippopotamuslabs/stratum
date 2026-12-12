@@ -6,9 +6,10 @@ import androidx.compose.ui.graphics.Color
  * Named gospel color tokens for the Stratum Tonal (Material) family.
  *
  * Single source of token identity for the Shippopotamus Palette Gospel (§11 of
- * `contracts/UI_DESIGN.md`) plus the Light Palette Gospel (PALETTE-LIGHT), per Sean's
- * 2026-10-19 ratification (STR-138). [StratumTonalSpec] references these vals so the
- * canon lives once as code; the raw hex literals below are the canon.
+ * `contracts/UI_DESIGN.md`; canon in `contracts/gospel/design/colors.md`, both
+ * modes), per Sean's 2026-10-19 ratification (STR-138). [StratumTonalSpec]
+ * references these vals so the canon lives once as code; the raw hex literals
+ * below are the canon.
  */
 object GospelPaletteTokens {
     object Dark {
@@ -55,7 +56,7 @@ object GospelPaletteTokens {
     }
 
     object Light {
-        // Light Gospel indigo family (PALETTE-LIGHT): base carries white
+        // Light Gospel indigo family (design/colors.md, Light): base carries white
         // text at 5.4:1; muted maps to the family's deep step.
         val Accent = Color(0xFF5457E8)
         val OnAccent = Color(0xFFFFFFFF)
@@ -78,7 +79,7 @@ object GospelPaletteTokens {
         // textData tracks text-primary, as in dark.
         val TextPrimary = Color(0xFF1B1C22)
         val TextMuted = Color(0xFF494B5C)
-        // Light text-faint (PALETTE-LIGHT: 3.3:1, non-text grade only).
+        // Light text-faint (design/colors.md: 3.3:1, non-text grade only).
         val TextFaint = Color(0xFF83868F)
         val TextData = Color(0xFF1B1C22)
         // Light gospel semantics (§11.4, verified in STR-140).
