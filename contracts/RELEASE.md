@@ -16,7 +16,7 @@ Scope facts, checked 2026-10-26 (STR-205):
   series, which ended at 77 (versionName 1.62.4). The derived scheme
   below replaces it; §1.1 covers the jump.
 
-Copy in release notes follows `contracts/gospel/WUMBO-GOSPEL.md`. Read
+Copy in release notes follows `contracts/gospel/design/voice.md`. Read
 it before drafting notes, the same as any other user-facing copy.
 
 ---
@@ -135,7 +135,7 @@ Where the facts come from:
   number, or a behavior the PRs do not support.
 - Nothing gets invented to fill space. A two-line whatsnew that covers
   the range beats a full 500 characters with padding in it.
-- Voice: `contracts/gospel/WUMBO-GOSPEL.md` binds store copy. State what
+- Voice: `contracts/gospel/design/voice.md` binds store copy. State what
   the thing does. Short lines, real specifics, no hype words, no pivots.
 - Check the cap before opening the prep PR:
   `wc -m distribution/whatsnew/en-US.txt` (subtract one for the trailing

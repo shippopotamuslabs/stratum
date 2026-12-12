@@ -1,9 +1,11 @@
 # Agent Routing Contract — Stratum
 
-Root source of truth for agent-facing repo instructions. Canon lives in
-contracts/gospel/*.md (pinned submodule); this file routes to it and to Stratum's
-local contracts in contracts/. Agent-specific files such as CLAUDE.md and GEMINI.md
-only point here to avoid drift.
+Root source of truth for agent-facing repo instructions. Canon lives in the
+pinned gospels submodule: read `contracts/gospel/AGENTS.md` at the pin — its task
+router selects the shared standards that apply. Combine applicable routes with
+Stratum's local contracts in contracts/ for product requirements, exceptions and
+verification commands. Do not embed shared text. Agent-specific files such as
+CLAUDE.md and GEMINI.md only point here to avoid drift.
 
 ---
 
@@ -13,21 +15,29 @@ Every task maps to binding contracts in `/contracts/`. Read the relevant contrac
 
 | Task type | Read first |
 |-----------|------------|
-| Any user-facing copy | contracts/gospel/WUMBO-GOSPEL.md |
-| Clean Architecture, layers, ports, presentation contract (canon) | contracts/gospel/ARCHITECTURE-GOSPEL.md |
+| Any user-facing copy | contracts/gospel/design/voice.md |
+| Clean Architecture, layers, ports (canon) | contracts/gospel/engineering/principles.md + contracts/gospel/android/architecture.md |
+| Presentation contract — UI state, events, navigation (canon) | contracts/gospel/android/presentation.md |
 | Module map, exact dependency graph, package layout, Gradle (Stratum) | contracts/ARCHITECTURE.md |
-| Kotlin/Compose style, naming, formatting, coroutines (canon) | contracts/gospel/CODE-STYLE-GOSPEL.md |
+| Kotlin style, naming, formatting, coroutines (canon) | contracts/gospel/kotlin.md |
 | Error handling, LoggingPort, imports (Stratum examples/enforcement) | contracts/CODE_STYLE_RULES.md |
-| Testing pyramid, doubles, classical school (canon) | contracts/gospel/TESTING-GOSPEL.md |
+| Testing evidence, doubles (canon) | contracts/gospel/engineering/testing.md + contracts/gospel/android/testing.md |
 | Stratum test stack, worked examples, fakes, golden references | contracts/UNIT_TESTING.md |
-| Colours (canon) | contracts/gospel/PALETTE.md + contracts/gospel/PALETTE-LIGHT.md |
-| Compose system, spacing/type/components (canon) | contracts/gospel/COMPOSE-GOSPEL.md |
-| Button shape (canon) | contracts/gospel/BUTTON-SHAPE-GOSPEL.md |
-| Glass bars/Haze (canon) | contracts/gospel/GLASS-BARS-GOSPEL.md |
+| Colours (canon) | contracts/gospel/design/colors.md |
+| Compose system, spacing/type/components (canon) | contracts/gospel/android/compose.md + contracts/gospel/design/identity.md |
+| Button shape (canon) | contracts/gospel/android/compose.md + contracts/gospel/design/identity.md |
+| Glass bars/Haze (canon) | contracts/gospel/android/glass.md |
 | Theme families, Stratum* components, Detekt UI rules, adoption/carve-outs (Stratum) | contracts/UI_DESIGN.md |
 | Room, persistence, schema (Stratum; legacy filename) | contracts/DATA_LAYER_RULES.md |
 | Versioning, release prep, Play release notes, Play internal-track upload, the deploy job, release tags | contracts/RELEASE.md — read it *before* any release work; the derived `versionCode` rules and the release-prep PR gate in there bind every release |
 | Cloud Functions/callables | docs/callable-function-versioning.md |
+
+### Local exceptions to canon
+
+| Rule (canon) | Scope | Reason | Owner |
+|---|---|---|---|
+| Gospel shape/color canon governs every theme family | Neo Brutalist family only | Sanctioned, permanent family identity: flat 4dp corners, hard offset shadows, 2dp borders, iron/rust accent. Ratified by Sean, 2026-10-19 (UI_DESIGN.md §11.3 ruling 1) | Sean |
+| Canon color role names (e.g. border-default) | Stratum theme token names | Stratum's `borderSubtle` token carries the canon border-default value (#2A2E39 dark): the name is Stratum's, the role and value are canon's (UI_DESIGN.md §11.4, §12.8) | Stratum theme (`:core:ui`) |
 
 Never modify files in `/contracts/` without an explicit **"Contract Waiver"** from the user.
 
@@ -73,9 +83,10 @@ Main toolchain: Gradle Kotlin DSL, Kotlin, Jetpack Compose, Room, coroutines/Flo
 
 ### 4.1 Clean Architecture — Zero Tolerance
 
-Clean Architecture is canon in contracts/gospel/ARCHITECTURE-GOSPEL.md §0, §1,
-§12-§13; Stratum's exact graph is contracts/ARCHITECTURE.md §§1-2. Do not restate
-the canon here.
+Clean Architecture is canon in contracts/gospel/engineering/principles.md,
+contracts/gospel/android/architecture.md, and
+contracts/gospel/android/presentation.md; Stratum's exact graph is
+contracts/ARCHITECTURE.md §§1-2. Do not restate the canon here.
 
 ### 4.2 Android Code — AndroJack Level 3 Protocol
 
@@ -95,15 +106,16 @@ For every Kotlin, XML, or Gradle code block generated:
 ### 4.3 UI Design — Stratum Theme Contract
 
 Read contracts/UI_DESIGN.md (Stratum theme/components/Detekt, §§1-10) and its
-gospel pointers at §§11-12 (PALETTE.md, PALETTE-LIGHT.md, COMPOSE-GOSPEL.md,
-BUTTON-SHAPE-GOSPEL.md, GLASS-BARS-GOSPEL.md) before any Compose UI work.
+gospel pointers at §§11-12 (contracts/gospel/design/colors.md,
+contracts/gospel/android/compose.md, contracts/gospel/design/identity.md,
+contracts/gospel/android/glass.md) before any Compose UI work.
 ./gradlew detekt must pass with maxIssues: 0.
 
 ### 4.4 Test Coverage — Mandatory
 
-Testing canon: contracts/gospel/TESTING-GOSPEL.md §6 and
-CODE-STYLE-GOSPEL.md §8.1. Stratum stack, examples, fakes and golden sync:
-contracts/UNIT_TESTING.md. Tests must pass before declaring work complete;
+Testing canon: contracts/gospel/android/testing.md and
+contracts/gospel/engineering/testing.md. Stratum stack, examples, fakes and
+golden sync: contracts/UNIT_TESTING.md. Tests must pass before declaring work complete;
 trivial styling/preview-only changes are exempt.
 
 ### 4.5 Schema Lock

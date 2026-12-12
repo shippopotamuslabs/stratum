@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """STR-239 gate (v2): plain `runCatching` absorbs CancellationException into a
-Result, which suspend code must never do (CODE-STYLE-GOSPEL section 11:
+Result, which suspend code must never do (contracts/gospel/engineering/failures.md:
 cancellation is not a failure). This project's detekt has no type resolution,
 so this scanner carries the rule instead of a detekt rule.
 

@@ -8,8 +8,8 @@ import androidx.compose.ui.unit.dp
  *
  * Accent, border, and text tokens follow the Shippopotamus Palette Gospel (§11 of
  * `contracts/UI_DESIGN.md`), per Sean's 2026-10-19 ratification (STR-138): the steel
- * accent was replaced by the gospel indigo family, and the light spec adopts the Light
- * Palette Gospel (PALETTE-LIGHT) tokens. Dark surface values and the semantic hues
+ * accent was replaced by the gospel indigo family, and the light spec adopts the light
+ * tokens of `contracts/gospel/design/colors.md`. Dark surface values and the semantic hues
  * (error / setComplete / prHighlight / warning) are unchanged — see §11.3 for the
  * standing differences that remain.
  */

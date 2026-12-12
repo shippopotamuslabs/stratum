@@ -5,7 +5,7 @@ import com.stratum.domain.healthconnect.HealthFailureKind
 /**
  * Agnostic classification of a Health Connect sync failure at the application port.
  *
- * Placement note (CODE_STYLE_GOSPEL §11): this type is owned by the application
+ * Placement note (contracts/gospel/engineering/failures.md): this type is owned by the application
  * layer, not the domain. Infrastructure adapters translate vendor SDK outcomes
  * into this classification at the port so vendor types never cross the boundary;
  * the domain stays free of vendor failure states (STR-266; see the STR-265

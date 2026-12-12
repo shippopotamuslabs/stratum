@@ -6,10 +6,10 @@ Non-negotiable module and layering rules. Enforce together with `UI_DESIGN.md` a
 Never modify this file without an explicit **"Contract Waiver"** from the user.
 
 The general Clean Architecture rules are canon in the Shippopotamus gospels repo,
-consumed in this repo as the `contracts/gospel/` submodule (see
-`contracts/gospel/ARCHITECTURE-GOSPEL.md`). This contract carries Stratum's module
+consumed in this repo as the `contracts/gospel/` submodule (start at the router,
+`contracts/gospel/AGENTS.md`). This contract carries Stratum's module
 map, dependency graph, and local notes; the general-rule sections below are pointers
-to the gospel, at their original section numbers.
+to the routed gospel files that own them.
 
 ---
 
@@ -17,7 +17,7 @@ to the gospel, at their original section numbers.
 
 Stratum follows **Clean Architecture / ports-and-adapters**. The supremacy rule, the
 MUST NEVER list, and the violation response are canon: see
-`contracts/gospel/ARCHITECTURE-GOSPEL.md` §0. Dependencies point **inward** toward
+`contracts/gospel/engineering/principles.md`. Dependencies point **inward** toward
 `:core:domain`; Stratum's exact module graph is §1–§2 below.
 
 ---
@@ -53,8 +53,9 @@ or a clear ownership boundary.
 
 ## 2. Dependency Direction (Strict)
 
-The dependency-direction rules are canon: see `contracts/gospel/ARCHITECTURE-GOSPEL.md`
-§1. Stratum's exact module graph:
+The dependency-direction rules are canon: see
+`contracts/gospel/engineering/principles.md` and
+`contracts/gospel/android/architecture.md`. Stratum's exact module graph:
 
 ```text
 :app
@@ -100,7 +101,7 @@ The dependency-direction rules are canon: see `contracts/gospel/ARCHITECTURE-GOS
 ## 3. Layer Responsibilities
 
 The general layer responsibilities are canon: see
-`contracts/gospel/ARCHITECTURE-GOSPEL.md` §3. Stratum's domain model policy notes and
+`contracts/gospel/android/architecture.md`. Stratum's domain model policy notes and
 module instantiation notes follow; where a note and the gospel disagree on a general
 rule, the gospel wins.
 
@@ -108,13 +109,13 @@ rule, the gospel wins.
 
 The domain model policy — rich aggregates, honest projections; the four type classes
 (aggregates, value objects, domain services, read models) and the rules that follow
-from them — is canon: see `contracts/gospel/ARCHITECTURE-GOSPEL.md` §3.7.
+from them — is canon: see `contracts/gospel/android/architecture.md`.
 
 The full classification of every data class in `:core:domain` is recorded in
 `docs/domain-model-classification-inventory.csv` (STR-164); every later refactor
 chunk cites its inventory rows. Only classes A and B get refactor chunks.
 
-- Outbound port ownership is canon: see `contracts/gospel/ARCHITECTURE-GOSPEL.md` §4. The inventory records the consuming layer per port.
+- Outbound port ownership is canon: see `contracts/gospel/android/architecture.md`. The inventory records the consuming layer per port.
 
 ### `:core:testing`
 
@@ -161,32 +162,32 @@ chunk cites its inventory rows. Only classes A and B get refactor chunks.
 
 ## 4. Presentation Contract
 
-The presentation contract is canon: see `contracts/gospel/ARCHITECTURE-GOSPEL.md` §12
-(UI state, one-shot events, model mapping, driving-adapter dependencies & Flow composition)
-and §13 (navigation & scaffold architecture).
+The presentation contract is canon: see `contracts/gospel/android/presentation.md`
+(UI state, one-shot events, model mapping, driving-adapter dependencies & Flow
+composition, navigation & scaffold architecture).
 
 ### 4.1 UI state
 
-See `contracts/gospel/ARCHITECTURE-GOSPEL.md` §12.1.
+See `contracts/gospel/android/presentation.md`.
 
 ### 4.2 One-shot events
 
-See `contracts/gospel/ARCHITECTURE-GOSPEL.md` §12.2.
+See `contracts/gospel/android/presentation.md`.
 
 ### 4.3 Model mapping
 
-See `contracts/gospel/ARCHITECTURE-GOSPEL.md` §12.3.
+See `contracts/gospel/android/presentation.md`.
 
 - Detekt enforces via `ForbiddenDomainTypeInComposable` (public composables) and
   `ForbiddenDomainTypeInUiState` (presentation data classes).
 
 ### 4.4 ViewModel dependencies & Flow composition
 
-See `contracts/gospel/ARCHITECTURE-GOSPEL.md` §12.4.
+See `contracts/gospel/android/presentation.md`.
 
 ### 4.5 Navigation
 
-See `contracts/gospel/ARCHITECTURE-GOSPEL.md` §13.
+See `contracts/gospel/android/presentation.md`.
 
 ### 4.6 Scaffold ownership
 
@@ -198,7 +199,7 @@ See `contracts/gospel/ARCHITECTURE-GOSPEL.md` §13.
 ## 5. Forbidden Imports (Summary)
 
 The forbidden-import principles are canon: see
-`contracts/gospel/ARCHITECTURE-GOSPEL.md` §2. Apply them to the modules in §1
+`contracts/gospel/engineering/principles.md`. Apply them to the modules in §1
 along the graph in §2.
 
 ## 6. Data & Background Work (Guidance)

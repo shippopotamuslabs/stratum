@@ -337,8 +337,9 @@ class DeleteAccountUseCase @Inject constructor(
             // retypes the outcome. The sign-out failure's diagnostics ride the
             // Success branch (STR-238): the AuthManager adapter records nothing,
             // and the terminal boundary (Settings) is the single recording owner,
-            // draining them exactly once (handle-exactly-once, CODE-STYLE-GOSPEL
-            // §11). A CancellationException from the port still propagates (it is
+            // draining them exactly once (handle-exactly-once:
+            // contracts/gospel/engineering/failures.md). A CancellationException
+            // from the port still propagates (it is
             // never an outcome branch).
             val signOutOutcome = authManager.signOut()
             DeleteAccountResult.Success(
