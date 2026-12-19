@@ -24,6 +24,13 @@ gospel-alignment program (STR-141–STR-148, STR-175, STR-179) brought the shipp
 the state the gospels describe; the adoption status in §11.3 / §12.6 records that
 implemented state. Neo Brutalist is a sanctioned, permanent carve-out (§11.3 ruling 1).
 
+**Amendment (2026-12-18, GLO-67, under the user's explicit direction — his
+Contract Waiver for this edit):** the gospels submodule pin moves to v2.1
+(`9bd799a9`). The only content change is the Wumbo Speak voice contract trim
+in `design/voice.md`: generic mechanics anchor to the Microsoft Writing Style
+Guide and ASD-STE100, and the LLM-tell hard bans stay explicit. No design
+rule changed.
+
 ---
 
 ## Strict Boundaries
