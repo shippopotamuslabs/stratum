@@ -87,13 +87,8 @@ subprojects {
     // `alias(libs.plugins.screenshot)`; the experimental flag and test dependencies come from
     // here so new modules copy nothing.
     plugins.withId("com.android.compose.screenshot") {
-        plugins.withId("com.android.library") {
-            extensions.configure<com.android.build.api.dsl.LibraryExtension> {
-                experimentalProperties["android.experimental.enableScreenshotTest"] = true
-            }
-        }
-        plugins.withId("com.android.application") {
-            extensions.configure<com.android.build.api.dsl.ApplicationExtension> {
+        plugins.withId("com.android.base") {
+            extensions.configure<com.android.build.api.dsl.CommonExtension> {
                 experimentalProperties["android.experimental.enableScreenshotTest"] = true
             }
         }
