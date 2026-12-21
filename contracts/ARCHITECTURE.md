@@ -262,7 +262,7 @@ symmetry — the omission of `core` in the domain package is intentional. New co
 
 ## 8. Gradle Conventions
 
-- **JDK 17**, `minSdk 34`, `compileSdk 36` (adjust in version catalog as platform evolves)
+- **JDK 21** (compile toolchain, pinned once as `stratum.javaVersion` in `gradle.properties`; ENC-1085), `minSdk 34`, `compileSdk 36` (adjust in version catalog as platform evolves). Recorded under the ENC-1085 Contract Waiver: the user-ticketed JDK 17 to 21 migration (Enclave #587 merged the same change), which this line records.
 - `./gradlew detekt` — `maxIssues: 0` before merge
 - `./gradlew :app:assembleDebug` — compile smoke for app + all runtime modules
 - Room schema directory: `core/infrastructure/schemas/` (KSP `room.schemaLocation` in `core/infrastructure/build.gradle.kts`)

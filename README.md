@@ -77,13 +77,13 @@ Platform numbers, from `app/build.gradle.kts`:
 - `minSdk 34` (Android 14)
 - `targetSdk 37`
 - `compileSdk 37.2`
-- Java and Kotlin target: 17
+- Java and Kotlin target: the `stratum.javaVersion` pin in `gradle.properties` (currently 21)
 
 ## Prerequisites
 
 Install these first:
 
-- JDK 21. Gradle runs on it. The repo pins the daemon JVM in `gradle/gradle-daemon-jvm.properties`, and CI installs Temurin 21. Project code targets JVM 17.
+- JDK 21. Gradle runs on it. The repo pins the daemon JVM in `gradle/gradle-daemon-jvm.properties`, and CI installs Temurin 21. Project code compiles at the `stratum.javaVersion` pin.
 - Android SDK with platform `android-37.2`. CI installs it with `sdkmanager "platforms;android-37.2"`. Android Studio can install the same platform from SDK Manager.
 - Android Studio, if you want the IDE path. The command line path works with the SDK alone.
 - Git.
