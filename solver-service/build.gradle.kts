@@ -11,15 +11,6 @@ plugins {
     alias(libs.plugins.shadow)
 }
 
-java {
-    sourceCompatibility = JavaVersion.VERSION_17
-    targetCompatibility = JavaVersion.VERSION_17
-}
-
-kotlin {
-    jvmToolchain(17)
-}
-
 application {
     mainClass.set("com.stratum.solver.SolverApplicationKt")
 }

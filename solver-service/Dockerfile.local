@@ -5,7 +5,7 @@
 #
 # Or use scripts/solver-local.sh docker …
 #
-# The image has JDK 17 + libgomp (OR-Tools OpenMP). Source is expected to be
+# The image has JDK 25 (temurin:25) + libgomp (OR-Tools OpenMP); modules compile at JDK 21 (stratum.javaVersion). Source is expected to be
 # bind-mounted at /workspace so edit → re-run is fast without rebuilding.
 
 FROM eclipse-temurin:25-jdk-jammy

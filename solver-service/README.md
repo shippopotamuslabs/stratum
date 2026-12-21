@@ -92,7 +92,7 @@ host JVM (linux/darwin OR-Tools natives) or the local Docker image:
   -Dstratum.lab.spec=Chest:Specialize,Bicep:Specialize \
   -Dstratum.solver.deadline=60000
 
-# Force Docker (JDK 17 + libgomp). First run builds stratum-solver-lab:local
+# Force Docker (JDK 25 image + libgomp; module compiles at JDK 21). First run builds stratum-solver-lab:local
 ./scripts/solver-local.sh docker lab
 
 # Compose alternative
@@ -103,7 +103,7 @@ docker compose -f docker-compose.solver.yml run --rm solver-lab ./scripts/solver
 | Path | Role |
 |------|------|
 | `scripts/solver-local.sh` | Host or Docker runner for the lab / solver tests |
-| `solver-service/Dockerfile.local` | Dev image (JDK 17 + libgomp, bind-mount repo) |
+| `solver-service/Dockerfile.local` | Dev image (temurin:25 + libgomp, bind-mount repo) |
 | `docker-compose.solver.yml` | Named Gradle cache volume + bind mount |
 | `LocalSynthesisLab` | Prints schedule, aims, domain policy, weekly volumes |
 
