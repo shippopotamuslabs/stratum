@@ -268,8 +268,6 @@ Forbidden imports (non-exhaustive — see `ForbiddenMaterialComposeInFeatures.kt
 
 Run: `./gradlew detekt` — **`maxIssues: 0`** (see `config/detekt/detekt.yml`).
 
-When Android Studio creates the Gradle project, apply `gradle/detekt-convention.gradle.kts` (see file header).
-
 ---
 
 ## 9. User Theme Preferences (product)

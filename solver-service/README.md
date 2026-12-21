@@ -29,7 +29,7 @@ Also exposes `GET /health` → `200 ok`.
 | `src/main/kotlin/.../ProcessHandler.kt` | `POST /process` |
 | `src/main/kotlin/.../SynthesisJobWorker.kt` | Claim → download → solve → upload → status |
 | `src/main/kotlin/.../ProcessRequest.kt` | Body parse (domain `JsonReader`) |
-| `Dockerfile` | JRE 17 + libgomp + fat jar |
+| `Dockerfile` | JRE 25 + libgomp + fat jar |
 | `build.gradle.kts` | Shadow fat jar + gRPC SPI patch |
 
 Depends on `:core:domain` (wire codec) and `:core:domain-solver` (CP-SAT + host OR-Tools natives).

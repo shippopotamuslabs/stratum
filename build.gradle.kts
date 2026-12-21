@@ -35,21 +35,10 @@ subprojects {
     // ENC-1085: the one Java version pin (stratum.javaVersion). Registered
     // before the detekt-rules early return below so that module (pure JVM,
     // excluded only from detekt wiring) still gets the toolchain.
-    plugins.withId("com.android.library") {
-        extensions.configure<com.android.build.api.dsl.LibraryExtension> {
-            compileOptions {
-                sourceCompatibility = stratumJavaVersion.get()
-                targetCompatibility = stratumJavaVersion.get()
-            }
-        }
-    }
-
-    plugins.withId("com.android.application") {
-        extensions.configure<com.android.build.api.dsl.ApplicationExtension> {
-            compileOptions {
-                sourceCompatibility = stratumJavaVersion.get()
-                targetCompatibility = stratumJavaVersion.get()
-            }
+    plugins.withId("com.android.base") {
+        extensions.configure<com.android.build.api.dsl.CommonExtension> {
+            compileOptions.sourceCompatibility = stratumJavaVersion.get()
+            compileOptions.targetCompatibility = stratumJavaVersion.get()
         }
     }
 
