@@ -183,9 +183,10 @@ The CI re-scan after the pins is the proof — see the `osv-scan` job log.
   `protobufjs` 7.6.4 → 7.6.6.
 - **Fixed via `overrides`** (`functions/package.json`) — the direct parents
   pin ranges that exclude the fixed versions, so the fixes are forced:
-  `qs` → 6.16.0 (express wants `~6.15.1`), `uuid` → 11.1.1
-  (gaxios/google-gax/teeny-request want `^9.0.1`). All 300 functions tests
-  pass with the overrides in place.
+  `qs` → 6.16.1 (express wants `~6.15.1`), `uuid` → 14.0.2
+  (gaxios/google-gax/teeny-request want `^9.0.1`). The `overrides` block in
+  `functions/package.json` is the source of truth for the forced versions.
+  All 300 functions tests pass with the overrides in place.
 - **Fixed by transitive floor pins** (`functions-python/requirements.txt`,
   validated with a local `pip install --dry-run`: anyio 4.15.1, idna 3.20,
   starlette 1.6.0, torch 2.14.0, transformers 5.17.0 — all above the floors).
