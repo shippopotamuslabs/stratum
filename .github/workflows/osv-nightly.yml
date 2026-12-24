@@ -49,7 +49,7 @@ jobs:
           path: |
             .ci-gradle-home/caches/modules-2
             .ci-gradle-home/wrapper
-          key: ${{ runner.os }}-gradle-deps-${{ hashFiles('gradle/libs.versions.toml') }}
+          key: ${{ runner.os }}-gradle-deps-${{ hashFiles('gradle/libs.versions.toml', 'gradle/wrapper/gradle-wrapper.properties') }}
           restore-keys: |
             ${{ runner.os }}-gradle-deps-
       - name: Generate SBOMs and scan
@@ -90,7 +90,7 @@ jobs:
           path: |
             .ci-gradle-home/caches/modules-2
             .ci-gradle-home/wrapper
-          key: ${{ runner.os }}-gradle-deps-${{ hashFiles('gradle/libs.versions.toml') }}
+          key: ${{ runner.os }}-gradle-deps-${{ hashFiles('gradle/libs.versions.toml', 'gradle/wrapper/gradle-wrapper.properties') }}
           restore-keys: |
             ${{ runner.os }}-gradle-deps-
       # ubuntu-latest ships Docker, so the scan script runs against the
