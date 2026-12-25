@@ -68,7 +68,7 @@ Names to keep straight:
 | Solver | OR-Tools CP-SAT 9.15, Python API |
 | Billing | Google Play Billing 9.1.0 |
 | Health | Health Connect client |
-| Build | Gradle 9.9.2 (wrapper), Android Gradle Plugin 9.5.2 |
+| Build | Gradle 9.9.4 (wrapper), Android Gradle Plugin 9.5.2 |
 | Tests | JUnit 5, JUnit 4 for screenshot tests, Robolectric 4.18.1, Turbine |
 | Static analysis | detekt 1.23.8 with the repo rules in `:detekt-rules`, Android lint |
 
@@ -92,7 +92,7 @@ Install these first:
 - Docker, for image builds and image scans only.
 - Firebase CLI and `gcloud`, for deploys only. App builds need neither.
 
-The Gradle wrapper downloads Gradle 9.9.2 on first run. That first run takes a while and pulls a large dependency set.
+The Gradle wrapper downloads Gradle 9.9.4 on first run. That first run takes a while and pulls a large dependency set.
 
 ## Setup: cold clone
 
